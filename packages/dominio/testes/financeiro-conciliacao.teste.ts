@@ -24,11 +24,14 @@ import {
   estornarImportacaoDoExtrato,
   estornarPagamentoDaConta,
   importarExtrato,
+  estornarMovimentoDoSocio,
   lancarContaAPagar,
+  lancarMovimentoDoSocio,
   lancarPagamentosSemCaixa,
   lancarValoresAReceber,
   pagarContaAPagar,
   salvarContaFinanceira,
+  LIMITES_DA_CONCILIACAO,
   sugerirPares,
   verConciliacao,
   verPlanoDeContas,
@@ -155,6 +158,27 @@ async function vendasOnline(loja: Loja, dia: string, valores: number[]): Promise
   expect(await lancarValoresAReceber(worker)).toMatchObject({ falhas: 0 });
   return (await sql<{ id: number }>`SELECT id::int AS id FROM fin_recebivel WHERE fato = 'pagamento' AND fato_id = ANY(${pagamentos}::int[]) ORDER BY fato_id`.execute(db)).rows.map((x) => x.id);
 }
+/** A devolução da venda online confirmada pelo provedor ao meio-dia do dia (o worker leva ao financeiro e aos valores a receber). */
+async function devolucaoOnline(loja: Loja, recebivelDaVenda: number, dia: string): Promise<number> {
+  const pagamentoId = (await sql<{ f: number }>`SELECT fato_id AS f FROM fin_recebivel WHERE id = ${recebivelDaVenda}`.execute(db)).rows[0]!.f;
+  const em = (await sql<{ t: Date }>`SELECT (${dia}::date + time '12:00') AT TIME ZONE ${loja.fuso} AS t`.execute(db)).rows[0]!.t;
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    const p = (await sql<{ lp: number; idp: string; valor: number }>`SELECT p.loja_pagamento_id AS lp, l.id_pagamento AS idp, p.valor_centavos AS valor FROM pedido_pagamento p JOIN loja_pagamento l ON l.id = p.loja_pagamento_id WHERE p.id = ${pagamentoId}`.execute(trx)).rows[0]!;
+    await sql`UPDATE loja_pagamento SET estado = 'estornado' WHERE id = ${p.lp}`.execute(trx);
+    await sql`INSERT INTO pedido_pagamento_estorno (pagamento_id, sessao_id, motivo, autorizado_por, por, em) VALUES (${pagamentoId}, NULL, 'Devolvido no teste', ${loja.socio.usuarioId}, ${loja.socio.usuarioId}, ${em})`.execute(trx);
+    await sql`INSERT INTO loja_estorno (loja_pagamento_id, provedor, forma, id_pagamento, valor_centavos, estado, id_devolucao, estornado_em)
+      SELECT ${p.lp}, 'simulador', forma, ${p.idp}, ${p.valor}, 'estornado', ${`DEV${pagamentoId}`}, ${em} FROM loja_pagamento WHERE id = ${p.lp}`.execute(trx);
+  });
+  const depois = (await sql<{ t: Date }>`SELECT ((${dia}::date + 1) + time '00:10') AT TIME ZONE ${loja.fuso} AS t`.execute(db)).rows[0]!.t;
+  await lancarPagamentosSemCaixa(worker, { agora: depois });
+  expect(await lancarValoresAReceber(worker)).toMatchObject({ falhas: 0 });
+  return (await sql<{ id: number }>`SELECT id::int AS id FROM fin_recebivel WHERE fato = 'devolucao' AND fato_id = ${pagamentoId}`.execute(db)).rows[0]!.id;
+}
+/** Um aporte do sócio investidor (lançado pelo sócio gerente) que entrou nesta conta, num dia. */
+const aporte = async (loja: Loja, conta: number, dia: string, centavos: number) =>
+  (await lancarMovimentoDoSocio(app, loja.socio, { chave: ch(), socioId: loja.dono.usuarioId, tipo: "aporte", valorCentavos: centavos, dia, contaFinanceiraId: conta, descricao: "Aporte fictício para o caixa" })).id;
+
 /** A taxa FICTÍCIA da loja online (2%, cai no dia seguinte): o sistema não traz nenhum número de taxa. */
 const taxaFicticia = (loja: Loja) =>
   cadastrarTaxa(app, loja.socio, { chave: ch(), empresa: "Maquininha fictícia", maquininha: "online", forma: "credito", bandeira: null, taxaMilesimos: 2000, prazoDias: 1, vigenteDesde: "2020-01-01" });
@@ -193,12 +217,12 @@ describe("os dias úteis e a sugestão (sem banco)", () => {
       outrasLinhas: [],
     });
     // A linha 1 tem duas sugestões (10 e 11): exatas, nenhuma confirmável. O grupo 10+11 soma -2000 e serve à linha 2.
-    expect(s.filter((x) => x.linhaId === 1).map((x) => [x.baixaIds, x.exata, x.confirmavel])).toEqual([
+    expect(s.sugestoes.filter((x) => x.linhaId === 1).map((x) => [x.baixaIds, x.exata, x.confirmavel])).toEqual([
       [[10], true, false],
       [[11], true, false],
     ]);
-    expect(s.filter((x) => x.linhaId === 2).map((x) => x.baixaIds)).toEqual([[10, 11]]);
-    expect(s.some((x) => x.linhaId === 3 || x.baixaIds.includes(12))).toBe(false);
+    expect(s.sugestoes.filter((x) => x.linhaId === 2).map((x) => x.baixaIds)).toEqual([[10, 11]]);
+    expect(s.sugestoes.some((x) => x.linhaId === 3 || x.baixaIds.includes(12))).toBe(false);
   });
 });
 
@@ -213,8 +237,8 @@ describe("permissões (RC-12, decisão 0041): ver com financeiro.ver; conciliar 
       const contar = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${a.usuarioId} AND resultado = 'recusado' AND alvo_tipo = 'fin_conciliacao'`.execute(db)).rows[0]!.n;
       const antes = await contar();
       expect((await erroDe(verConciliacao(app, a, { contaId: String(conta) }))).codigo, cargo).toBe("sem_permissao");
-      expect((await erroDe(conciliarExtrato(app, a, { linhaId: 1, tipo: "deposito_cofre" }))).codigo, cargo).toBe("sem_permissao");
-      expect((await erroDe(confirmarExatosDoExtrato(app, a, { pares: [{ linhaId: 1, tipo: "deposito_cofre" }] }))).codigo, cargo).toBe("sem_permissao");
+      expect((await erroDe(conciliarExtrato(app, a, { linhaId: 1, tipo: "deposito_cofre", observacao: "Envelopes do cofre" }))).codigo, cargo).toBe("sem_permissao");
+      expect((await erroDe(confirmarExatosDoExtrato(app, a, { pares: [{ linhaId: 1, tipo: "deposito_cofre", observacao: "Envelopes do cofre" }] }))).codigo, cargo).toBe("sem_permissao");
       expect((await erroDe(desfazerConciliacaoDoExtrato(app, a, { conciliacaoId: 1, motivo: "Intruso" }))).codigo, cargo).toBe("sem_permissao");
       expect(await contar(), cargo).toBe(antes + 4);
     }
@@ -224,7 +248,7 @@ describe("permissões (RC-12, decisão 0041): ver com financeiro.ver; conciliar 
       expect(v.podeConciliar).toBe(true);
       expect(v.conta.id).toBe(conta);
       const { linhas } = await extrato(loja, await contaNova(loja), [{ dia: d, centavos: 10_000 + ++n }]);
-      expect((await conciliarExtrato(app, a, { linhaId: linhas[0], tipo: "deposito_cofre" })).repetida).toBe(false);
+      expect((await conciliarExtrato(app, a, { linhaId: linhas[0], tipo: "deposito_cofre", observacao: "Envelopes do cofre" })).repetida).toBe(false);
     }
   });
 });
@@ -259,12 +283,12 @@ describe("o pagamento (baixa) de uma conta a pagar", () => {
     const r = await conciliarExtrato(app, loja.financeiro, { linhaId: linhas[0], tipo: "baixa", baixaIds: [b1] });
     expect(r.repetida).toBe(false);
     expect(r.conciliacao).toMatchObject({ tipo: "baixa", origem: "uma", valorExtratoCentavos: -15_200, valorSistemaCentavos: -15_200, diferencaCentavos: 0, desfeita: null });
-    expect(r.conciliacao.itens).toEqual([{ baixaId: b1, recebivelId: null, previstoVersao: null, valorCentavos: -15_200 }]);
+    expect(r.conciliacao.itens).toEqual([{ baixaId: b1, recebivelId: null, socioMovimentoId: null, previstoVersao: null, valorCentavos: -15_200 }]);
     // O clique repetido devolve a mesma.
     const de2 = await conciliarExtrato(app, loja.financeiro, { linhaId: linhas[0], tipo: "baixa", baixaIds: [b1] });
     expect([de2.repetida, de2.conciliacao.id]).toEqual([true, r.conciliacao.id]);
     // A linha já conciliada com outra coisa; o pagamento já conciliado noutra linha.
-    expect((await erroDe(conciliarExtrato(app, loja.financeiro, { linhaId: linhas[0], tipo: "deposito_cofre" }))).codigo).toBe("conflito");
+    expect((await erroDe(conciliarExtrato(app, loja.financeiro, { linhaId: linhas[0], tipo: "deposito_cofre", observacao: "Envelopes do cofre" }))).codigo).toBe("conflito");
     expect((await erroDe(conciliarExtrato(app, loja.financeiro, { linhaId: linhas[1], tipo: "baixa", baixaIds: [b1] }))).message).toBe("O pagamento já está conciliado: desfaça a conciliação dele antes.");
     expect(await vigentes(linhas[0]!)).toBe(1);
     const depois = await verConciliacao(app, loja.financeiro, { contaId: String(itau), de: maisDias(d, -3), ate: maisDias(d, 3) });
@@ -388,9 +412,9 @@ describe("o depósito do cofre e a transferência entre contas (o repasse do Mer
       { dia: d, centavos: -1_200, memo: "TARIFA" },
       { dia: d, centavos: 49_999, memo: "QUASE" },
     ]);
-    expect((await erroDe(conciliarExtrato(app, loja.financeiro, { linhaId: noItau[2], tipo: "deposito_cofre" }))).message).toBe("O depósito do cofre é uma entrada na conta (esta linha é uma saída).");
+    expect((await erroDe(conciliarExtrato(app, loja.financeiro, { linhaId: noItau[2], tipo: "deposito_cofre", observacao: "Envelopes do cofre" }))).message).toBe("O depósito do cofre é uma entrada na conta (esta linha é uma saída).");
     expect((await erroDe(conciliarExtrato(app, loja.financeiro, { linhaId: noItau[1], tipo: "deposito_cofre", baixaIds: [1] }))).codigo).toBe("dados_invalidos");
-    const dep = (await conciliarExtrato(app, loja.financeiro, { linhaId: noItau[1], tipo: "deposito_cofre" })).conciliacao;
+    const dep = (await conciliarExtrato(app, loja.financeiro, { linhaId: noItau[1], tipo: "deposito_cofre", observacao: "Envelopes do cofre" })).conciliacao;
     expect([dep.valorExtratoCentavos, dep.valorSistemaCentavos, dep.diferencaCentavos]).toEqual([80_000, 80_000, 0]);
     // A sugestão da transferência aparece dos dois lados.
     const vItau = await verConciliacao(app, loja.financeiro, { contaId: String(itau), de: d, ate: maisDias(d, 1) });
@@ -459,13 +483,13 @@ describe("desfazer e o estorno da importação", () => {
     const itau = await contaNova(loja);
     const d = quartaPassada(loja);
     const { linhas } = await extrato(loja, itau, [{ dia: d, centavos: 5_000 }]);
-    const c1 = (await conciliarExtrato(app, loja.financeiro, { linhaId: linhas[0], tipo: "deposito_cofre" })).conciliacao;
+    const c1 = (await conciliarExtrato(app, loja.financeiro, { linhaId: linhas[0], tipo: "deposito_cofre", observacao: "Envelopes do cofre" })).conciliacao;
     const desfeita = await desfazerConciliacaoDoExtrato(app, loja.adm, { conciliacaoId: c1.id, motivo: "Era outra coisa" });
     expect(desfeita.desfeita).toMatchObject({ motivo: "Era outra coisa" });
     expect((await erroDe(desfazerConciliacaoDoExtrato(app, loja.adm, { conciliacaoId: c1.id, motivo: "De novo" }))).message).toBe("Esta conciliação já foi desfeita.");
     expect((await erroDe(desfazerConciliacaoDoExtrato(app, loja.adm, { conciliacaoId: 999_999_999, motivo: "Não existe" }))).codigo).toBe("nao_encontrado");
     // A linha fica livre: entra de novo, na geração seguinte.
-    const c2 = (await conciliarExtrato(app, loja.financeiro, { linhaId: linhas[0], tipo: "deposito_cofre" })).conciliacao;
+    const c2 = (await conciliarExtrato(app, loja.financeiro, { linhaId: linhas[0], tipo: "deposito_cofre", observacao: "Envelopes do cofre" })).conciliacao;
     expect(c2.id).not.toBe(c1.id);
     expect((await sql<{ g: number[] }>`SELECT array_agg(geracao ORDER BY conciliacao_id) AS g FROM fin_conciliacao_linha WHERE linha_id = ${linhas[0]}`.execute(db)).rows[0]!.g).toEqual([0, 1]);
     const v = await verConciliacao(app, loja.financeiro, { contaId: String(itau), de: d, ate: d });
@@ -476,7 +500,7 @@ describe("desfazer e o estorno da importação", () => {
     // Na outra loja, a conciliação não existe.
     const outra = await lojaNova();
     expect((await erroDe(desfazerConciliacaoDoExtrato(app, outra.adm, { conciliacaoId: c2.id, motivo: "De fora" }))).codigo).toBe("nao_encontrado");
-    expect((await erroDe(conciliarExtrato(app, outra.financeiro, { linhaId: linhas[0], tipo: "deposito_cofre" }))).codigo).toBe("nao_encontrado");
+    expect((await erroDe(conciliarExtrato(app, outra.financeiro, { linhaId: linhas[0], tipo: "deposito_cofre", observacao: "Envelopes do cofre" }))).codigo).toBe("nao_encontrado");
   });
 
   it("estornar a importação com linha conciliada é recusado; desfeita a conciliação, estorna; o arquivo de novo traz outra linha (outro id) e a conciliação antiga fica com a de antes", { timeout: 120_000 }, async () => {
@@ -486,18 +510,18 @@ describe("desfazer e o estorno da importação", () => {
     const ofx = ofxSgml([{ dia: d, valor: "300.00", fitid: `E${++n}` }], { conta: `${++n}${Math.floor(Math.random() * 1_000_000)}` });
     const i1 = (await importarExtrato(app, loja.financeiro, { contaId: itau, arquivo: b64(ofx), nome: "a.ofx" })).importacao.id;
     const l1 = (await sql<{ id: number }>`SELECT id::int AS id FROM fin_extrato_linha WHERE importacao_id = ${i1}`.execute(db)).rows[0]!.id;
-    const c = (await conciliarExtrato(app, loja.financeiro, { linhaId: l1, tipo: "deposito_cofre" })).conciliacao;
+    const c = (await conciliarExtrato(app, loja.financeiro, { linhaId: l1, tipo: "deposito_cofre", observacao: "Envelopes do cofre" })).conciliacao;
     const e = await erroDe(estornarImportacaoDoExtrato(app, loja.financeiro, { importacaoId: i1, motivo: "Conta errada" }));
     expect([e.codigo, e.message]).toEqual(["conflito", "A importação tem 1 linha conciliada: desfaça a conciliação antes de estornar."]);
     await expect(app.transaction().execute((trx) => sql`INSERT INTO fin_extrato_estorno (importacao_id, motivo, por) VALUES (${i1}, 'Por fora', ${loja.socio.usuarioId})`.execute(trx))).rejects.toThrow(/tem linhas conciliadas/);
     await desfazerConciliacaoDoExtrato(app, loja.financeiro, { conciliacaoId: c.id, motivo: "Importei na conta errada" });
     await estornarImportacaoDoExtrato(app, loja.financeiro, { importacaoId: i1, motivo: "Conta errada" });
     // A linha estornada não se concilia mais.
-    expect((await erroDe(conciliarExtrato(app, loja.financeiro, { linhaId: l1, tipo: "deposito_cofre" }))).message).toBe("Linha do extrato não encontrada (ou a importação dela foi estornada).");
+    expect((await erroDe(conciliarExtrato(app, loja.financeiro, { linhaId: l1, tipo: "deposito_cofre", observacao: "Envelopes do cofre" }))).message).toBe("Linha do extrato não encontrada (ou a importação dela foi estornada).");
     const i2 = (await importarExtrato(app, loja.financeiro, { contaId: itau, arquivo: b64(ofx), nome: "a.ofx" })).importacao.id;
     const l2 = (await sql<{ id: number }>`SELECT id::int AS id FROM fin_extrato_linha WHERE importacao_id = ${i2}`.execute(db)).rows[0]!.id;
     expect(l2).not.toBe(l1);
-    const c2 = (await conciliarExtrato(app, loja.financeiro, { linhaId: l2, tipo: "deposito_cofre" })).conciliacao;
+    const c2 = (await conciliarExtrato(app, loja.financeiro, { linhaId: l2, tipo: "deposito_cofre", observacao: "Envelopes do cofre" })).conciliacao;
     expect((await sql<{ l: number }>`SELECT linha_id::int AS l FROM fin_conciliacao_linha WHERE conciliacao_id = ${c.id}`.execute(db)).rows[0]!.l).toBe(l1);
     expect(c2.linhas[0]!.id).toBe(l2);
   });
@@ -565,8 +589,8 @@ describe("ao mesmo tempo (concorrência)", () => {
     for (let volta = 0; volta < 3; volta++) {
       const { linhas } = await extrato(loja, itau, [{ dia: d, centavos: -6_000 }]);
       const [x, y] = await Promise.all([
-        conciliarExtrato(app, loja.financeiro, { linhaId: linhas[0], tipo: "deposito_cofre" }).catch((e) => e),
-        conciliarExtrato(app, loja.socio, { linhaId: linhas[0], tipo: "deposito_cofre" }).catch((e) => e),
+        conciliarExtrato(app, loja.financeiro, { linhaId: linhas[0], tipo: "deposito_cofre", observacao: "Envelopes do cofre" }).catch((e) => e),
+        conciliarExtrato(app, loja.socio, { linhaId: linhas[0], tipo: "deposito_cofre", observacao: "Envelopes do cofre" }).catch((e) => e),
       ]);
       // Saída não é depósito: as duas recusadas, sem gravar nada (a regra vale nas duas).
       expect([x.codigo, y.codigo]).toEqual(["dados_invalidos", "dados_invalidos"]);
@@ -604,7 +628,7 @@ describe("ao mesmo tempo (concorrência)", () => {
     let estorno: Promise<unknown> = Promise.resolve(null);
     await app.transaction().execute(async (trx) => {
       const id = (
-        await sql<{ id: number }>`INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, origem, por) VALUES (${loja.id}, 'deposito_cofre', 0, 1000, 1000, 'uma', ${loja.financeiro.usuarioId}) RETURNING id`.execute(trx)
+        await sql<{ id: number }>`INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, observacao, origem, por) VALUES (${loja.id}, 'deposito_cofre', 0, 1000, 1000, 'Envelopes do cofre', 'uma', ${loja.financeiro.usuarioId}) RETURNING id`.execute(trx)
       ).rows[0]!.id;
       await sql`INSERT INTO fin_conciliacao_linha (conciliacao_id, linha_id, papel) VALUES (${id}, ${a.linhas[0]}, 'extrato')`.execute(trx);
       estorno = estornarImportacaoDoExtrato(app, loja.financeiro, { importacaoId: a.importacaoId, motivo: "Ao mesmo tempo" }).catch((e) => e);
@@ -618,7 +642,7 @@ describe("ao mesmo tempo (concorrência)", () => {
     let conciliacao: Promise<unknown> = Promise.resolve(null);
     await app.transaction().execute(async (trx) => {
       await sql`INSERT INTO fin_extrato_estorno (importacao_id, motivo, por) VALUES (${b.importacaoId}, 'Ao mesmo tempo', ${loja.financeiro.usuarioId})`.execute(trx);
-      conciliacao = conciliarExtrato(app, loja.socio, { linhaId: b.linhas[0], tipo: "deposito_cofre" }).catch((e) => e);
+      conciliacao = conciliarExtrato(app, loja.socio, { linhaId: b.linhas[0], tipo: "deposito_cofre", observacao: "Envelopes do cofre" }).catch((e) => e);
       await new Promise((r) => setTimeout(r, 500));
       expect(await vigentes(b.linhas[0]!)).toBe(0);
     });
@@ -628,7 +652,7 @@ describe("ao mesmo tempo (concorrência)", () => {
     for (let i = 0; i < 6; i++) {
       const x = await extrato(loja, itau, [{ dia: d, centavos: 3_000 + i }]);
       await Promise.all([
-        conciliarExtrato(app, loja.financeiro, { linhaId: x.linhas[0], tipo: "deposito_cofre" }).catch((e) => e),
+        conciliarExtrato(app, loja.financeiro, { linhaId: x.linhas[0], tipo: "deposito_cofre", observacao: "Envelopes do cofre" }).catch((e) => e),
         estornarImportacaoDoExtrato(app, loja.socio, { importacaoId: x.importacaoId, motivo: "Ao mesmo tempo" }).catch((e) => e),
       ]);
       const r = (
@@ -647,12 +671,12 @@ describe("ao mesmo tempo (concorrência)", () => {
     const b = await pagamento(loja, itau, d, 4_200);
     const { linhas } = await extrato(loja, itau, [{ dia: d, centavos: -4_200 }]);
     const dep = await extrato(loja, itau, [{ dia: d, centavos: 4_200 }]);
-    const c = (await conciliarExtrato(app, loja.financeiro, { linhaId: dep.linhas[0], tipo: "deposito_cofre" })).conciliacao;
+    const c = (await conciliarExtrato(app, loja.financeiro, { linhaId: dep.linhas[0], tipo: "deposito_cofre", observacao: "Envelopes do cofre" })).conciliacao;
     // O desfazer numa transação aberta: conciliar a mesma linha espera e, depois, entra (a linha ficou livre).
     let nova: Promise<unknown> = Promise.resolve(null);
     await app.transaction().execute(async (trx) => {
       await sql`INSERT INTO fin_conciliacao_desfeita (conciliacao_id, motivo, por) VALUES (${c.id}, 'Ao mesmo tempo', ${loja.adm.usuarioId})`.execute(trx);
-      nova = conciliarExtrato(app, loja.socio, { linhaId: dep.linhas[0], tipo: "deposito_cofre" });
+      nova = conciliarExtrato(app, loja.socio, { linhaId: dep.linhas[0], tipo: "deposito_cofre", observacao: "Envelopes do cofre" });
       await new Promise((r) => setTimeout(r, 500));
       expect(await vigentes(dep.linhas[0]!)).toBe(1);
     });
@@ -686,5 +710,251 @@ describe("ao mesmo tempo (concorrência)", () => {
     });
     expect(((await conc) as { message: string }).message).toBe("O pagamento foi estornado: não se concilia. Atualize a tela.");
     expect(await vigentes(l2[0]!)).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------- revisão do PR 802
+
+describe("revisão do PR 802", () => {
+  it("B1: o extrato e o sistema têm o mesmo sinal; a devolução do cartão (valor a receber negativo) casa com a saída", { timeout: 180_000 }, async () => {
+    const loja = await lojaNova();
+    const conta = await contaNova(loja);
+    await taxaFicticia(loja);
+    const d = quartaPassada(loja);
+    const b = await pagamento(loja, conta, d, 5_000);
+    const [venda] = await vendasOnline(loja, d, [1_000]);
+    const devolucao = await devolucaoOnline(loja, venda!, maisDias(d, 1));
+    const { linhas } = await extrato(loja, conta, [
+      { dia: d, centavos: 5_000, memo: "ENTRADA" },
+      { dia: maisDias(d, 1), centavos: -980, memo: "SAIDA" },
+      { dia: maisDias(d, 1), centavos: -980, memo: "DEVOLUCAO" },
+    ]);
+    // O pagamento (uma saída) com uma entrada do mesmo valor, mesmo com observação: recusado.
+    const e1 = await erroDe(conciliarExtrato(app, loja.financeiro, { linhaId: linhas[0], tipo: "baixa", baixaIds: [b], observacao: "Inverteu" }));
+    expect(e1.message).toBe("O extrato e o sistema não têm o mesmo sinal: a linha é uma entrada (R$ 50,00) e o sistema diz -R$ 50,00. A saída casa com o que saiu; a entrada, com o que entrou.");
+    // O valor a receber (uma entrada) com uma saída: recusado.
+    const e2 = await erroDe(conciliarExtrato(app, loja.financeiro, { linhaId: linhas[1], tipo: "recebivel", recebivelIds: [venda!], observacao: "Inverteu" }));
+    expect(e2.message).toContain("não têm o mesmo sinal: a linha é uma saída");
+    // A devolução (o valor a receber negativo, -R$ 9,80) com a saída: entra, e a sugestão aparece.
+    const v = await verConciliacao(app, loja.financeiro, { contaId: String(conta), de: d, ate: maisDias(d, 2) });
+    expect(v.recebiveis.find((r) => r.recebivelId === devolucao)!.liquidoCentavos).toBe(-980);
+    expect(v.sugestoes.filter((x) => x.recebivelIds.includes(devolucao)).map((x) => x.linhaId).sort()).toEqual([linhas[1], linhas[2]].sort());
+    expect(v.sugestoes.some((x) => x.recebivelIds.includes(venda!))).toBe(false);
+    const c = (await conciliarExtrato(app, loja.financeiro, { linhaId: linhas[2], tipo: "recebivel", recebivelIds: [devolucao] })).conciliacao;
+    expect([c.valorExtratoCentavos, c.valorSistemaCentavos, c.diferencaCentavos]).toEqual([-980, -980, 0]);
+    // No banco, direto: o cabeçalho com sinais trocados é recusado.
+    await expect(
+      app.transaction().execute((trx) =>
+        sql`INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, observacao, origem, por) VALUES (${loja.id}, 'baixa', 1, 5000, -5000, 'Inverteu', 'uma', ${loja.financeiro.usuarioId})`.execute(trx),
+      ),
+    ).rejects.toThrow(/fin_conciliacao_mesmo_sinal/);
+  });
+
+  it("B2: até 5 sugestões por linha e 2.000 ao todo, com o aviso; 'confirmável' conta as que ficaram de fora; 110 vendas por dia, medido", () => {
+    // Um mês com 110 vendas por dia (os mesmos poucos preços, o pior caso) e uma linha por venda.
+    const dias = Array.from({ length: 31 }, (_, i) => new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10));
+    const precos = [980, 1_470, 2_450, 2_940, 4_900];
+    const recebiveis = dias.flatMap((dia, i) =>
+      Array.from({ length: 110 }, (_, k) => ({ recebivelId: i * 1000 + k + 1, dataPrevista: dia, liquidoCentavos: precos[k % precos.length]!, maquininha: "caixa" as const, forma: "credito", bandeira: "Visa", conciliacaoId: null })),
+    );
+    const linhas = recebiveis.map((r, k) => ({ id: k + 1, dia: r.dataPrevista, valorCentavos: r.liquidoCentavos, conciliacaoId: null }));
+    const inicio = performance.now();
+    const r = sugerirPares({ linhas, pagamentos: [], recebiveis, outrasLinhas: [] });
+    const ms = performance.now() - inicio;
+    console.info(`[medida] sugerirPares: ${linhas.length} linhas x ${recebiveis.length} valores a receber -> ${r.total} achadas, ${r.sugestoes.length} mostradas, em ${Math.round(ms)} ms`);
+    expect(r.cortadas).toBe(true);
+    expect(r.total).toBeGreaterThan(LIMITES_DA_CONCILIACAO.sugestoesMaximo);
+    expect(r.sugestoes.length).toBe(LIMITES_DA_CONCILIACAO.sugestoesMaximo);
+    const porLinha = new Map<number, number>();
+    for (const x of r.sugestoes) porLinha.set(x.linhaId, (porLinha.get(x.linhaId) ?? 0) + 1);
+    expect(Math.max(...porLinha.values())).toBeLessThanOrEqual(LIMITES_DA_CONCILIACAO.sugestoesPorLinha);
+    expect(r.sugestoes.some((x) => x.confirmavel)).toBe(false);
+    expect(ms).toBeLessThan(10_000);
+    // O pagamento X (segunda) só serve à linha 1 (segunda) entre as mostradas: para a linha 2 (quinta) ele é a 6ª, cortada. Mesmo
+    // assim a linha 1 não é confirmável, porque X tem outra linha possível.
+    const seg = "2026-12-07";
+    const qui = "2026-12-10";
+    const sex = "2026-12-11";
+    const pagamentos = [{ baixaId: 1, dia: seg, valorCentavos: -100, conciliacaoId: null }, ...[2, 3, 4, 5, 6].map((id) => ({ baixaId: id, dia: sex, valorCentavos: -100, conciliacaoId: null }))];
+    const c = sugerirPares({
+      linhas: [
+        { id: 1, dia: seg, valorCentavos: -100, conciliacaoId: null },
+        { id: 2, dia: qui, valorCentavos: -100, conciliacaoId: null },
+      ],
+      pagamentos,
+      recebiveis: [],
+      outrasLinhas: [],
+    });
+    const daLinha1 = c.sugestoes.filter((x) => x.linhaId === 1 && x.baixaIds.length === 1);
+    expect(daLinha1.map((x) => [x.baixaIds[0], x.exata, x.confirmavel])).toEqual([[1, true, false]]);
+    expect(c.sugestoes.filter((x) => x.linhaId === 2).length).toBe(5);
+    expect(c.sugestoes.some((x) => x.linhaId === 2 && x.baixaIds.length === 1 && x.baixaIds[0] === 1)).toBe(false);
+    expect(c.cortadas).toBe(true);
+  });
+
+  it("B2 no servidor: o aviso de que há mais sugestões", { timeout: 180_000 }, async () => {
+    const loja = await lojaNova();
+    const conta = await contaNova(loja);
+    const d = quartaPassada(loja);
+    // Seis pagamentos iguais no mesmo dia e uma linha: 6 sugestões um a um (mais o grupo não, que soma outro valor): 5 mostradas.
+    for (let i = 0; i < 6; i++) await pagamento(loja, conta, d, 1_000);
+    const { linhas } = await extrato(loja, conta, [{ dia: d, centavos: -1_000 }]);
+    const v = await verConciliacao(app, loja.financeiro, { contaId: String(conta), de: d, ate: d });
+    expect(v.sugestoes.filter((x) => x.linhaId === linhas[0]).length).toBe(5);
+    expect(v.avisoDeSugestoes).toBe("Há mais sugestões do que as mostradas: filtre o período ou a conta.");
+  });
+
+  it("D130: o depósito do cofre pede observação; a leitura traz a lista e o total dos depósitos do período (todas as contas)", { timeout: 120_000 }, async () => {
+    const loja = await lojaNova();
+    const itau = await contaNova(loja, "Itaú fictício");
+    const unicred = await contaNova(loja, "Unicred fictícia");
+    const d = quartaPassada(loja);
+    const { linhas: li } = await extrato(loja, itau, [{ dia: d, centavos: 30_000 }]);
+    const { linhas: lu } = await extrato(loja, unicred, [{ dia: maisDias(d, 1), centavos: 12_500 }]);
+    expect((await erroDe(conciliarExtrato(app, loja.financeiro, { linhaId: li[0], tipo: "deposito_cofre" }))).message).toBe(
+      "Diga na observação de onde veio o dinheiro (ex.: os envelopes do cofre de tal dia).",
+    );
+    await expect(
+      app.transaction().execute((trx) =>
+        sql`INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, origem, por) VALUES (${loja.id}, 'deposito_cofre', 0, 30000, 30000, 'uma', ${loja.financeiro.usuarioId})`.execute(trx),
+      ),
+    ).rejects.toThrow(/fin_conciliacao_deposito_explica/);
+    const a = (await conciliarExtrato(app, loja.financeiro, { linhaId: li[0], tipo: "deposito_cofre", observacao: "Envelopes de sexta e sábado" })).conciliacao;
+    const b = (await conciliarExtrato(app, loja.financeiro, { linhaId: lu[0], tipo: "deposito_cofre", observacao: "Envelopes de domingo" })).conciliacao;
+    const v = await verConciliacao(app, loja.financeiro, { contaId: String(itau), de: d, ate: maisDias(d, 1) });
+    expect(v.depositosDoCofre.lista.map((x) => [x.conciliacaoId, x.contaId, x.valorCentavos, x.observacao])).toEqual([
+      [a.id, itau, 30_000, "Envelopes de sexta e sábado"],
+      [b.id, unicred, 12_500, "Envelopes de domingo"],
+    ]);
+    expect(v.depositosDoCofre.totalCentavos).toBe(42_500);
+    // Desfeito, sai da lista.
+    await desfazerConciliacaoDoExtrato(app, loja.financeiro, { conciliacaoId: b.id, motivo: "Era Pix de cliente" });
+    expect((await verConciliacao(app, loja.financeiro, { contaId: String(itau), de: d, ate: maisDias(d, 1) })).depositosDoCofre.totalCentavos).toBe(30_000);
+  });
+
+  it("o aporte do sócio: só os sócios veem e conciliam; mesmo sinal, a conta onde entrou, um por conciliação; o estorno do aporte conciliado é recusado", { timeout: 180_000 }, async () => {
+    const loja = await lojaNova();
+    const conta = await contaNova(loja);
+    const outra = await contaNova(loja);
+    const d = quartaPassada(loja);
+    const ap = await aporte(loja, conta, d, 200_000);
+    const daOutra = await aporte(loja, outra, d, 7_000);
+    const { linhas } = await extrato(loja, conta, [
+      { dia: d, centavos: 200_000, memo: "TED RECEBIDA" },
+      { dia: d, centavos: -200_000, memo: "SAIDA" },
+      { dia: d, centavos: 7_000, memo: "OUTRA" },
+    ]);
+    // O financeiro e o administrador não veem o movimento dos sócios (R6): nada do aporte na leitura, e não conciliam.
+    for (const a of [loja.financeiro, loja.adm]) {
+      const v = await verConciliacao(app, a, { contaId: String(conta), de: d, ate: d });
+      expect([v.veSocios, v.aportes, v.sugestoes.filter((x) => x.tipo === "aporte_socio")]).toEqual([false, [], []]);
+      expect((await erroDe(conciliarExtrato(app, a, { linhaId: linhas[0], tipo: "aporte_socio", aporteIds: [ap] }))).codigo).toBe("sem_permissao");
+    }
+    // O sócio vê o aporte, a sugestão exata e concilia.
+    const v = await verConciliacao(app, loja.socio, { contaId: String(conta), de: d, ate: d });
+    expect(v.aportes.map((x) => [x.socioMovimentoId, x.valorCentavos])).toEqual([[ap, 200_000]]);
+    expect(v.sugestoes.filter((x) => x.tipo === "aporte_socio").map((x) => [x.linhaId, x.aporteIds, x.confirmavel])).toEqual([[linhas[0], [ap], true]]);
+    expect((await erroDe(conciliarExtrato(app, loja.socio, { linhaId: linhas[1], tipo: "aporte_socio", aporteIds: [ap], observacao: "Inverteu" }))).message).toContain("não têm o mesmo sinal");
+    expect((await erroDe(conciliarExtrato(app, loja.socio, { linhaId: linhas[2], tipo: "aporte_socio", aporteIds: [daOutra] }))).message).toBe(
+      "O aporte entrou em outra conta: concilie com o extrato da conta onde ele entrou.",
+    );
+    const c = (await conciliarExtrato(app, loja.socio, { linhaId: linhas[0], tipo: "aporte_socio", aporteIds: [ap] })).conciliacao;
+    expect(c.itens.map((i) => [i.socioMovimentoId, i.valorCentavos])).toEqual([[ap, 200_000]]);
+    const { linhas: outraLinha } = await extrato(loja, conta, [{ dia: d, centavos: 200_000, memo: "OUTRA TED" }]);
+    expect((await erroDe(conciliarExtrato(app, loja.dono, { linhaId: outraLinha[0], tipo: "aporte_socio", aporteIds: [ap] }))).message).toBe("O aporte já está conciliado: desfaça a conciliação dele antes.");
+    // Para o financeiro, a conciliação aparece sem os itens (oculto) e ele não a desfaz; a auditoria é da ação dos sócios.
+    const vf = await verConciliacao(app, loja.financeiro, { contaId: String(conta), de: d, ate: d });
+    expect(vf.conciliacoes.find((x) => x.id === c.id)).toMatchObject({ tipo: "aporte_socio", itens: [], oculto: true });
+    expect((await erroDe(desfazerConciliacaoDoExtrato(app, loja.financeiro, { conciliacaoId: c.id, motivo: "Não é meu" }))).codigo).toBe("sem_permissao");
+    expect((await sql<{ a: string }>`SELECT acao AS a FROM auditoria WHERE alvo_tipo = 'fin_conciliacao' AND alvo_id = ${String(c.id)} AND resultado = 'permitido'`.execute(db)).rows).toEqual([{ a: "financeiro.socios" }]);
+    // O estorno do aporte conciliado: recusado (o domínio e o banco); desfeita a conciliação, estorna.
+    const e = await erroDe(estornarMovimentoDoSocio(app, loja.socio, { id: ap, motivo: "Lançado errado" }));
+    expect([e.codigo, e.message]).toEqual(["conflito", "O aporte está conciliado com o extrato: desfaça a conciliação antes de estornar."]);
+    await expect(app.transaction().execute((trx) => sql`INSERT INTO fin_socio_movimento_estorno (movimento_id, motivo, por) VALUES (${ap}, 'Por fora', ${loja.socio.usuarioId})`.execute(trx))).rejects.toThrow(
+      /está conciliado com o extrato/,
+    );
+    await desfazerConciliacaoDoExtrato(app, loja.socio, { conciliacaoId: c.id, motivo: "Lançado errado" });
+    await estornarMovimentoDoSocio(app, loja.socio, { id: ap, motivo: "Lançado errado" });
+    expect((await erroDe(conciliarExtrato(app, loja.socio, { linhaId: linhas[0], tipo: "aporte_socio", aporteIds: [ap] }))).message).toBe("O aporte foi estornado: não se concilia. Atualize a tela.");
+    // No banco, direto: quem não é sócio não concilia o aporte.
+    const ap2 = await aporte(loja, conta, d, 3_000);
+    const { linhas: l3 } = await extrato(loja, conta, [{ dia: d, centavos: 3_000 }]);
+    await expect(
+      app.transaction().execute(async (trx) => {
+        const id = (
+          await sql<{ id: number }>`INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, origem, por) VALUES (${loja.id}, 'aporte_socio', 1, 3000, 3000, 'uma', ${loja.financeiro.usuarioId}) RETURNING id`.execute(trx)
+        ).rows[0]!.id;
+        await sql`INSERT INTO fin_conciliacao_linha (conciliacao_id, linha_id, papel) VALUES (${id}, ${l3[0]}, 'extrato')`.execute(trx);
+        await sql`INSERT INTO fin_conciliacao_item (conciliacao_id, socio_movimento_id) VALUES (${id}, ${ap2})`.execute(trx);
+      }),
+    ).rejects.toThrow(/Só os sócios conciliam o aporte/);
+  });
+
+  it("o aporte e o estorno dele ao mesmo tempo: a conciliação aberta faz o estorno esperar e ser recusado", { timeout: 120_000 }, async () => {
+    const loja = await lojaNova();
+    const conta = await contaNova(loja);
+    const d = quartaPassada(loja);
+    const ap = await aporte(loja, conta, d, 9_000);
+    const { linhas } = await extrato(loja, conta, [{ dia: d, centavos: 9_000 }]);
+    let estorno: Promise<unknown> = Promise.resolve(null);
+    await app.transaction().execute(async (trx) => {
+      const id = (
+        await sql<{ id: number }>`INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, origem, por) VALUES (${loja.id}, 'aporte_socio', 1, 9000, 9000, 'uma', ${loja.socio.usuarioId}) RETURNING id`.execute(trx)
+      ).rows[0]!.id;
+      await sql`INSERT INTO fin_conciliacao_linha (conciliacao_id, linha_id, papel) VALUES (${id}, ${linhas[0]}, 'extrato')`.execute(trx);
+      await sql`INSERT INTO fin_conciliacao_item (conciliacao_id, socio_movimento_id) VALUES (${id}, ${ap})`.execute(trx);
+      estorno = estornarMovimentoDoSocio(app, loja.dono, { id: ap, motivo: "Ao mesmo tempo" }).catch((e) => e);
+      await new Promise((r) => setTimeout(r, 500));
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_socio_movimento_estorno WHERE movimento_id = ${ap}`.execute(db)).rows[0]!.n).toBe(0);
+    });
+    expect(((await estorno) as { codigo: string }).codigo).toBe("conflito");
+    expect(await vigentes(linhas[0]!)).toBe(1);
+  });
+
+  it("L1: 'sem par no extrato' só nos dias cobertos pelo extrato importado (janeiro e março importados, fevereiro não)", { timeout: 120_000 }, async () => {
+    const loja = await lojaNova();
+    const conta = await contaNova(loja);
+    // 2026: 07/01 quarta, 28/01 quarta, 30/01 sexta, 10/02 terça.
+    const cedo = await pagamento(loja, conta, "2026-01-07", 1_111);
+    await pagamento(loja, conta, "2026-01-28", 2_222);
+    await pagamento(loja, conta, "2026-02-10", 3_333);
+    const deMarco = await pagamento(loja, conta, "2026-03-04", 4_444);
+    await extrato(loja, conta, [{ dia: "2026-01-05", centavos: 10 }, { dia: "2026-01-30", centavos: 20 }]);
+    await extrato(loja, conta, [{ dia: "2026-03-02", centavos: 30 }, { dia: "2026-03-31", centavos: 40 }]);
+    const v = await verConciliacao(app, loja.financeiro, { contaId: String(conta), de: "2026-01-01", ate: "2026-03-31" });
+    expect(v.extratoAte).toBe("2026-03-31");
+    // 07/01: coberto e com mais de 5 dias úteis de extrato depois (até 30/01). 28/01: só 2 dias úteis até o fim de janeiro (o resto é o
+    // buraco de fevereiro). 10/02: no buraco. 04/03: coberto, com março inteiro depois.
+    expect(v.divergencias.semParNoExtrato.map((x) => [x.id, x.dia])).toEqual([
+      [cedo, "2026-01-07"],
+      [deMarco, "2026-03-04"],
+    ]);
+  });
+
+  it("L2: 'confirmar os exatos' confere de novo; com outro candidato igual que apareceu depois, o par volta como ambíguo", { timeout: 120_000 }, async () => {
+    const loja = await lojaNova();
+    const conta = await contaNova(loja);
+    const d = quartaPassada(loja);
+    const b1 = await pagamento(loja, conta, d, 6_660);
+    const b2 = await pagamento(loja, conta, d, 7_770);
+    const { linhas } = await extrato(loja, conta, [
+      { dia: d, centavos: -6_660 },
+      { dia: d, centavos: -7_770 },
+    ]);
+    const v = await verConciliacao(app, loja.financeiro, { contaId: String(conta), de: d, ate: d });
+    const pares = v.sugestoes.filter((x) => x.confirmavel && x.baixaIds.length === 1).map((x) => ({ linhaId: x.linhaId, tipo: x.tipo, baixaIds: x.baixaIds }));
+    expect(pares.map((x) => x.baixaIds[0])).toEqual([b1, b2]);
+    // Depois da leitura: outro pagamento igual ao primeiro e outra linha igual à segunda.
+    await pagamento(loja, conta, d, 6_660);
+    await extrato(loja, conta, [{ dia: d, centavos: -7_770, memo: "OUTRA IGUAL" }]);
+    const r = await confirmarExatosDoExtrato(app, loja.financeiro, { pares });
+    expect(r.conciliadas).toEqual([]);
+    expect(r.ambiguas).toEqual([linhas[0], linhas[1]]);
+    expect(r.puladas.map((x) => x.motivo)).toEqual([
+      "Apareceu outro par igual (o mesmo valor e o mesmo dia): confirme este par sozinho.",
+      "Apareceu outro par igual (o mesmo valor e o mesmo dia): confirme este par sozinho.",
+    ]);
+    // Um a um, a pessoa escolhe e entra.
+    expect((await conciliarExtrato(app, loja.financeiro, pares[0]!)).repetida).toBe(false);
   });
 });

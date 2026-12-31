@@ -21,11 +21,13 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
 import {
+  AVISO_DE_SUGESTOES_CORTADAS,
   LIMITES_DA_CONCILIACAO,
   TIPOS_DE_CONCILIACAO,
   diasCorridosEntre,
   diasUteisEntre,
   sugerirPares,
+  type AporteParaConciliar,
   type ConciliacaoResumida,
   type DivergenciasDaConciliacao,
   type LinhaDeOutraConta,
@@ -95,6 +97,7 @@ const esquemaPar = z
     tipo: z.enum(TIPOS_DE_CONCILIACAO, { error: "Tipo de conciliação inválido." }),
     baixaIds: ids("Pagamentos").optional(),
     recebivelIds: ids("Valores a receber").optional(),
+    aporteIds: ids("Aportes dos sócios").optional(),
     parLinhaId: idLongo("Linha da outra conta").nullable().optional(),
   })
   .strict();
@@ -113,7 +116,8 @@ type Par = z.infer<typeof esquemaPar> & { observacao?: string | null };
 
 // ---------------------------------------------------------------- ler as conciliações
 
-async function lerConciliacoes(db: Banco, unidadeId: number, idsDelas: number[]): Promise<ConciliacaoResumida[]> {
+/** As conciliações (com as desfeitas). O aporte do sócio, para quem não vê o movimento dos sócios (R6): sem os itens (`oculto`). */
+async function lerConciliacoes(db: Banco, unidadeId: number, idsDelas: number[], veSocios = true): Promise<ConciliacaoResumida[]> {
   if (!idsDelas.length) return [];
   const linhas = (
     await sql<Omit<ConciliacaoResumida, "valorExtratoCentavos" | "valorSistemaCentavos" | "diferencaCentavos"> & { ve: string; vs: string; dif: string }>`
@@ -122,14 +126,20 @@ async function lerConciliacoes(db: Banco, unidadeId: number, idsDelas: number[])
         (SELECT json_agg(json_build_object('id', l.id, 'contaId', l.conta_id, 'conta', k.nome, 'dia', to_char(l.dia, 'YYYY-MM-DD'), 'valorCentavos', l.valor_centavos,
             'descricao', l.descricao, 'papel', cl.papel) ORDER BY cl.papel)
            FROM fin_conciliacao_linha cl JOIN fin_extrato_linha l ON l.id = cl.linha_id JOIN fin_conta k ON k.id = l.conta_id WHERE cl.conciliacao_id = c.id) AS linhas,
-        (SELECT coalesce(json_agg(json_build_object('baixaId', i.baixa_id, 'recebivelId', i.recebivel_id, 'previstoVersao', i.previsto_versao, 'valorCentavos', i.valor_centavos) ORDER BY i.id), '[]')
+        (SELECT coalesce(json_agg(json_build_object('baixaId', i.baixa_id, 'recebivelId', i.recebivel_id, 'socioMovimentoId', i.socio_movimento_id, 'previstoVersao', i.previsto_versao, 'valorCentavos', i.valor_centavos) ORDER BY i.id), '[]')
            FROM fin_conciliacao_item i WHERE i.conciliacao_id = c.id) AS itens,
         (SELECT json_build_object('motivo', d.motivo, 'por', ud.nome, 'em', to_char(d.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
            FROM fin_conciliacao_desfeita d JOIN usuario ud ON ud.id = d.por WHERE d.conciliacao_id = c.id) AS desfeita
       FROM fin_conciliacao c JOIN usuario u ON u.id = c.por
       WHERE c.unidade_id = ${unidadeId} AND c.id = ANY(${idsDelas}::bigint[]) ORDER BY c.id`.execute(db)
   ).rows;
-  return linhas.map(({ ve, vs, dif, ...c }) => ({ ...c, valorExtratoCentavos: Number(ve), valorSistemaCentavos: Number(vs), diferencaCentavos: Number(dif) }));
+  return linhas.map(({ ve, vs, dif, ...c }) => ({
+    ...c,
+    ...(c.tipo === "aporte_socio" && !veSocios ? { itens: [], oculto: true } : {}),
+    valorExtratoCentavos: Number(ve),
+    valorSistemaCentavos: Number(vs),
+    diferencaCentavos: Number(dif),
+  }));
 }
 
 // ---------------------------------------------------------------- conferir um par (sob a trava)
@@ -152,21 +162,28 @@ type Preparado =
  * loja, está livre (nenhuma conciliação em vigor) e combina com o tipo. O mesmo par, já conciliado, é `repetida` (o clique
  * repetido não grava outro). O banco confere tudo de novo.
  */
-async function prepararPar(trx: Banco, unidadeId: number, par: Par): Promise<Preparado> {
+async function prepararPar(trx: Banco, unidadeId: number, par: Par, veSocios: boolean): Promise<Preparado> {
   const baixaIds = par.baixaIds ?? [];
   const recebivelIds = par.recebivelIds ?? [];
+  const aporteIds = par.aporteIds ?? [];
   const parLinhaId = par.parLinhaId ?? null;
-  if (par.tipo === "baixa" ? !baixaIds.length || recebivelIds.length || parLinhaId : par.tipo === "recebivel" ? !recebivelIds.length || baixaIds.length || parLinhaId : par.tipo === "transferencia" ? !parLinhaId || baixaIds.length || recebivelIds.length : baixaIds.length || recebivelIds.length || parLinhaId)
+  // O que cada tipo leva, e só isso.
+  const leva = { baixa: baixaIds.length > 0, recebivel: recebivelIds.length > 0, aporte_socio: aporteIds.length > 0, transferencia: parLinhaId !== null };
+  const certo = (Object.keys(leva) as (keyof typeof leva)[]).every((k) => leva[k] === (par.tipo === k));
+  if (!certo)
     throw new ErroDeRegra(
       "dados_invalidos",
       par.tipo === "baixa"
         ? "Escolha os pagamentos (e só eles) desta linha."
         : par.tipo === "recebivel"
           ? "Escolha os valores a receber (e só eles) desta linha."
-          : par.tipo === "transferencia"
-            ? "Escolha a linha da outra conta (e só ela)."
-            : "O depósito do cofre vai sem pagamento, valor a receber nem outra linha.",
+          : par.tipo === "aporte_socio"
+            ? "Escolha o aporte do sócio (e só ele) desta linha."
+            : par.tipo === "transferencia"
+              ? "Escolha a linha da outra conta (e só ela)."
+              : "O depósito do cofre vai sem pagamento, valor a receber, aporte nem outra linha.",
     );
+  if (par.tipo === "aporte_socio" && !veSocios) throw new ErroDeRegra("sem_permissao", "Só os sócios conciliam o aporte do sócio.");
   const linhaDeTexto = async (id: number) =>
     (
       await sql<{ id: number; conta_id: number; dia: string; valor: string; conciliacao: number | null }>`
@@ -185,7 +202,8 @@ async function prepararPar(trx: Banco, unidadeId: number, par: Par): Promise<Pre
       ja.linhas.find((x) => x.papel === "extrato")?.id === par.linhaId &&
       (ja.linhas.find((x) => x.papel === "par")?.id ?? null) === parLinhaId &&
       mesmos(ja.itens.flatMap((i) => (i.baixaId ? [i.baixaId] : [])), baixaIds) &&
-      mesmos(ja.itens.flatMap((i) => (i.recebivelId ? [i.recebivelId] : [])), recebivelIds)
+      mesmos(ja.itens.flatMap((i) => (i.recebivelId ? [i.recebivelId] : [])), recebivelIds) &&
+      mesmos(ja.itens.flatMap((i) => (i.socioMovimentoId ? [i.socioMovimentoId] : [])), aporteIds)
     )
       return { repetida: ja.id };
     throw new ErroDeRegra("conflito", "A linha do extrato já está conciliada: desfaça a conciliação dela antes.");
@@ -225,8 +243,25 @@ async function prepararPar(trx: Banco, unidadeId: number, par: Par): Promise<Pre
     valorSistema = r.reduce((a, x) => a + Number(x.liquido ?? x.bruto), 0);
     semTaxa = r.some((x) => x.liquido === null);
     dias.push(...r.flatMap((x) => (x.data ? [x.data] : [])));
+  } else if (par.tipo === "aporte_socio") {
+    const m = (
+      await sql<{ id: number; tipo: string; conta_financeira_id: number | null; dia: string; valor: string; estornado: boolean; conciliado: boolean }>`
+        SELECT m.id, m.tipo, m.conta_financeira_id, to_char(m.dia, 'YYYY-MM-DD') AS dia, m.valor_centavos::text AS valor,
+          EXISTS (SELECT 1 FROM fin_socio_movimento_estorno e WHERE e.movimento_id = m.id) AS estornado,
+          EXISTS (SELECT 1 FROM fin_conciliacao_item i JOIN fin_conciliacao_vigente v ON v.id = i.conciliacao_id WHERE i.socio_movimento_id = m.id) AS conciliado
+        FROM fin_socio_movimento m WHERE m.id = ANY(${aporteIds}::int[]) AND m.unidade_id = ${unidadeId}`.execute(trx)
+    ).rows;
+    if (m.length !== aporteIds.length || m.some((x) => x.tipo !== "aporte" || x.conta_financeira_id === null))
+      throw new ErroDeRegra("nao_encontrado", "Aporte do sócio não encontrado (só o aporte que entrou numa conta do financeiro).");
+    if (m.some((x) => x.estornado)) throw new ErroDeRegra("conflito", "O aporte foi estornado: não se concilia. Atualize a tela.");
+    if (m.some((x) => x.conciliado)) throw new ErroDeRegra("conflito", "O aporte já está conciliado: desfaça a conciliação dele antes.");
+    if (m.some((x) => x.conta_financeira_id !== linha.contaId)) throw new ErroDeRegra("dados_invalidos", "O aporte entrou em outra conta: concilie com o extrato da conta onde ele entrou.");
+    valorSistema = m.reduce((a, x) => a + Number(x.valor), 0);
+    dias.push(...m.map((x) => x.dia));
   } else if (par.tipo === "deposito_cofre") {
     if (linha.valorCentavos < 0) throw new ErroDeRegra("dados_invalidos", "O depósito do cofre é uma entrada na conta (esta linha é uma saída).");
+    // Não há nada do sistema para comparar: a pessoa diz o que foi (revisão do PR 802, D143).
+    if (!par.observacao) throw new ErroDeRegra("dados_invalidos", "Diga na observação de onde veio o dinheiro (ex.: os envelopes do cofre de tal dia).");
     valorSistema = linha.valorCentavos;
   } else {
     if (parLinhaId === linha.id) throw new ErroDeRegra("dados_invalidos", "A transferência é entre duas linhas diferentes.");
@@ -239,6 +274,13 @@ async function prepararPar(trx: Banco, unidadeId: number, par: Par): Promise<Pre
     valorSistema = -Number(p.valor);
     dias.push(p.dia);
   }
+  // O mesmo sinal (revisão do PR 802, B1; D141): a saída só casa com o que saiu (o pagamento, a devolução do cartão); a entrada,
+  // com o que entrou (o valor a receber, o aporte, o depósito).
+  if (Math.sign(linha.valorCentavos) !== Math.sign(valorSistema))
+    throw new ErroDeRegra(
+      "dados_invalidos",
+      `O extrato e o sistema não têm o mesmo sinal: a linha é uma ${linha.valorCentavos < 0 ? "saída" : "entrada"} (${reais(linha.valorCentavos)}) e o sistema diz ${reais(valorSistema)}. A saída casa com o que saiu; a entrada, com o que entrou.`,
+    );
   if (linha.valorCentavos !== valorSistema && !par.observacao)
     throw new ErroDeRegra(
       "dados_invalidos",
@@ -251,19 +293,22 @@ async function prepararPar(trx: Banco, unidadeId: number, par: Par): Promise<Pre
 async function gravarPar(trx: Banco, quem: { usuarioId: number; unidadeId: number; ip: string | null }, p: Extract<Preparado, { repetida: null }>, origem: "uma" | "exatos"): Promise<number> {
   const baixaIds = p.par.baixaIds ?? [];
   const recebivelIds = p.par.recebivelIds ?? [];
+  const aporteIds = p.par.aporteIds ?? [];
   const id = (
     await sql<{ id: number }>`
       INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, observacao, origem, por)
-      VALUES (${quem.unidadeId}, ${p.par.tipo}, ${baixaIds.length + recebivelIds.length}, ${String(p.linha.valorCentavos)}::bigint, ${String(p.valorSistema)}::bigint,
+      VALUES (${quem.unidadeId}, ${p.par.tipo}, ${baixaIds.length + recebivelIds.length + aporteIds.length}, ${String(p.linha.valorCentavos)}::bigint, ${String(p.valorSistema)}::bigint,
         ${p.par.observacao ?? null}, ${origem}, ${quem.usuarioId}) RETURNING id::int AS id`.execute(trx)
   ).rows[0]!.id;
   await sql`INSERT INTO fin_conciliacao_linha (conciliacao_id, linha_id, papel) VALUES (${id}, ${p.linha.id}, 'extrato')`.execute(trx);
   if (p.par.parLinhaId) await sql`INSERT INTO fin_conciliacao_linha (conciliacao_id, linha_id, papel) VALUES (${id}, ${p.par.parLinhaId}, 'par')`.execute(trx);
   if (baixaIds.length) await sql`INSERT INTO fin_conciliacao_item (conciliacao_id, baixa_id) SELECT ${id}, x FROM unnest(${baixaIds}::bigint[]) AS x ORDER BY x`.execute(trx);
   if (recebivelIds.length) await sql`INSERT INTO fin_conciliacao_item (conciliacao_id, recebivel_id) SELECT ${id}, x FROM unnest(${recebivelIds}::bigint[]) AS x ORDER BY x`.execute(trx);
+  if (aporteIds.length) await sql`INSERT INTO fin_conciliacao_item (conciliacao_id, socio_movimento_id) SELECT ${id}, x FROM unnest(${aporteIds}::int[]) AS x ORDER BY x`.execute(trx);
   await auditar(trx, {
     usuarioId: quem.usuarioId,
-    acao: "financeiro.gerenciar",
+    // O aporte do sócio: só quem vê o movimento dos sócios vê os detalhes na auditoria (a ação dele, R6).
+    acao: p.par.tipo === "aporte_socio" ? "financeiro.socios" : "financeiro.gerenciar",
     resultado: "permitido",
     alvoTipo: ALVO,
     alvoId: id,
@@ -275,6 +320,7 @@ async function gravarPar(trx: Banco, quem: { usuarioId: number; unidadeId: numbe
       contaId: p.linha.contaId,
       baixaIds,
       recebivelIds,
+      aporteIds,
       parLinhaId: p.par.parLinhaId ?? null,
       valorExtratoCentavos: p.linha.valorCentavos,
       valorSistemaCentavos: p.valorSistema,
@@ -300,10 +346,11 @@ export async function conciliarExtrato(db: Banco, ator: Ator | null, dados: unkn
   try {
     return await db.transaction().execute(async (trx) => {
       await travar(trx, quem.unidadeId);
-      const p = await prepararPar(trx, quem.unidadeId, par);
-      if (p.repetida !== null) return { conciliacao: (await lerConciliacoes(trx, quem.unidadeId, [p.repetida]))[0]!, repetida: true };
+      const veSocios = pode(quem.cargoAtivo, "financeiro.socios");
+      const p = await prepararPar(trx, quem.unidadeId, par, veSocios);
+      if (p.repetida !== null) return { conciliacao: (await lerConciliacoes(trx, quem.unidadeId, [p.repetida], veSocios))[0]!, repetida: true };
       const id = await gravarPar(trx, quem, p, "uma");
-      return { conciliacao: (await lerConciliacoes(trx, quem.unidadeId, [id]))[0]!, repetida: false };
+      return { conciliacao: (await lerConciliacoes(trx, quem.unidadeId, [id], veSocios))[0]!, repetida: false };
     });
   } catch (e) {
     traduzir(e);
@@ -312,13 +359,15 @@ export async function conciliarExtrato(db: Banco, ator: Ator | null, dados: unkn
 
 /**
  * "Confirmar os exatos": os pares que a tela mostrou como exatos (valor e dia iguais), de uma vez, sob a trava. O que deixou de
- * ser exato ou de estar livre (outra pessoa conciliou, a importação foi estornada) é pulado, com o motivo; o resto entra.
+ * ser exato ou de estar livre (outra pessoa conciliou, a importação foi estornada) é pulado, com o motivo; o par que ganhou outro
+ * candidato igual depois que a tela leu (outra linha, outro pagamento, outro valor a receber com o mesmo valor e o mesmo dia) volta
+ * como ambíguo e não entra (L2 da revisão do PR 802, D146); o resto entra.
  */
 export async function confirmarExatosDoExtrato(
   db: Banco,
   ator: Ator | null,
   dados: unknown,
-): Promise<{ conciliadas: ConciliacaoResumida[]; jaConciliadas: number[]; puladas: { linhaId: number; motivo: string }[] }> {
+): Promise<{ conciliadas: ConciliacaoResumida[]; jaConciliadas: number[]; puladas: { linhaId: number; motivo: string }[]; ambiguas: number[] }> {
   const quem = await daUnidade(db, ator, "financeiro.gerenciar");
   const d = validar(esquemaExatos, dados);
   try {
@@ -327,10 +376,12 @@ export async function confirmarExatosDoExtrato(
       const novas: number[] = [];
       const jaConciliadas: number[] = [];
       const puladas: { linhaId: number; motivo: string }[] = [];
+      const ambiguas: number[] = [];
+      const veSocios = pode(quem.cargoAtivo, "financeiro.socios");
       for (const par of d.pares) {
         let p: Preparado;
         try {
-          p = await prepararPar(trx, quem.unidadeId, { ...par, observacao: null });
+          p = await prepararPar(trx, quem.unidadeId, { ...par, observacao: null }, veSocios);
         } catch (e) {
           if (!(e instanceof ErroDeRegra)) throw e;
           puladas.push({ linhaId: par.linhaId, motivo: e.message });
@@ -344,13 +395,66 @@ export async function confirmarExatosDoExtrato(
           puladas.push({ linhaId: par.linhaId, motivo: "Não é exato (valor e dia iguais): confirme este par sozinho." });
           continue;
         }
+        if (await temOutroIgual(trx, quem.unidadeId, p)) {
+          ambiguas.push(par.linhaId);
+          puladas.push({ linhaId: par.linhaId, motivo: AMBIGUO });
+          continue;
+        }
         novas.push(await gravarPar(trx, quem, p, "exatos"));
       }
-      return { conciliadas: await lerConciliacoes(trx, quem.unidadeId, novas), jaConciliadas, puladas };
+      return { conciliadas: await lerConciliacoes(trx, quem.unidadeId, novas, veSocios), jaConciliadas, puladas, ambiguas };
     });
   } catch (e) {
     traduzir(e);
   }
+}
+
+const AMBIGUO = "Apareceu outro par igual (o mesmo valor e o mesmo dia): confirme este par sozinho.";
+
+/**
+ * O par exato ganhou outro candidato igual (sob a trava, conferido de novo no "confirmar os exatos", D146): outra linha sem par
+ * da conta com o mesmo dia e valor, ou outro item livre do mesmo tipo com o mesmo dia e valor (o pagamento que saiu desta conta, o
+ * valor a receber com essa data prevista, o aporte que entrou nesta conta, a outra ponta noutra conta).
+ */
+async function temOutroIgual(trx: Banco, unidadeId: number, p: Extract<Preparado, { repetida: null }>): Promise<boolean> {
+  const { linha, par } = p;
+  const livre = (coluna: "linha_id" | "baixa_id" | "recebivel_id" | "socio_movimento_id", ref: string) =>
+    sql.raw(
+      coluna === "linha_id"
+        ? `NOT EXISTS (SELECT 1 FROM fin_conciliacao_linha cl JOIN fin_conciliacao_vigente v ON v.id = cl.conciliacao_id WHERE cl.linha_id = ${ref})`
+        : `NOT EXISTS (SELECT 1 FROM fin_conciliacao_item i JOIN fin_conciliacao_vigente v ON v.id = i.conciliacao_id WHERE i.${coluna} = ${ref})`,
+    );
+  const outraLinha = (
+    await sql<{ n: number }>`
+      SELECT count(*)::int AS n FROM fin_extrato_linha_valida l
+      WHERE l.conta_id = ${linha.contaId} AND l.id <> ${linha.id} AND l.dia = ${linha.dia}::date AND l.valor_centavos = ${String(linha.valorCentavos)}::bigint AND ${livre("linha_id", "l.id")}`.execute(trx)
+  ).rows[0]!.n;
+  if (outraLinha) return true;
+  const fora = (x: number[] | undefined) => (x?.length ? x : [0]);
+  const n =
+    par.tipo === "baixa"
+      ? sql<{ n: number }>`
+          SELECT count(*)::int AS n FROM fin_conta_pagar_baixa b JOIN fin_conta_pagar c ON c.id = b.conta_id
+          WHERE c.unidade_id = ${unidadeId} AND b.conta_financeira_id = ${linha.contaId} AND b.dia = ${linha.dia}::date AND b.id <> ALL(${fora(par.baixaIds)}::bigint[])
+            AND -(b.principal_centavos + b.juros_centavos + b.multa_centavos - b.desconto_centavos) = ${String(linha.valorCentavos)}::bigint
+            AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id) AND ${livre("baixa_id", "b.id")}`
+      : par.tipo === "recebivel"
+        ? sql<{ n: number }>`
+            SELECT count(*)::int AS n FROM fin_recebivel r
+            CROSS JOIN LATERAL (SELECT x.liquido_centavos, x.data_prevista FROM fin_recebivel_previsto x WHERE x.recebivel_id = r.id ORDER BY x.versao DESC LIMIT 1) a
+            WHERE r.unidade_id = ${unidadeId} AND a.data_prevista = ${linha.dia}::date AND a.liquido_centavos = ${String(linha.valorCentavos)}::bigint
+              AND r.id <> ALL(${fora(par.recebivelIds)}::bigint[]) AND ${livre("recebivel_id", "r.id")}`
+        : par.tipo === "aporte_socio"
+          ? sql<{ n: number }>`
+              SELECT count(*)::int AS n FROM fin_socio_movimento m
+              WHERE m.unidade_id = ${unidadeId} AND m.tipo = 'aporte' AND m.conta_financeira_id = ${linha.contaId} AND m.dia = ${linha.dia}::date
+                AND m.valor_centavos = ${String(linha.valorCentavos)}::bigint AND m.id <> ALL(${fora(par.aporteIds)}::int[])
+                AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno e WHERE e.movimento_id = m.id) AND ${livre("socio_movimento_id", "m.id")}`
+          : sql<{ n: number }>`
+              SELECT count(*)::int AS n FROM fin_extrato_linha_valida l JOIN fin_conta k ON k.id = l.conta_id
+              WHERE k.unidade_id = ${unidadeId} AND l.conta_id <> ${linha.contaId} AND l.id <> ${par.parLinhaId ?? 0} AND l.dia = ${linha.dia}::date
+                AND l.valor_centavos = ${String(-linha.valorCentavos)}::bigint AND ${livre("linha_id", "l.id")}`;
+  return (await n.execute(trx)).rows[0]!.n > 0;
 }
 
 /** Desfaz uma conciliação (um registro novo, com motivo; H21). A linha e os itens ficam livres para outra. */
@@ -362,11 +466,12 @@ export async function desfazerConciliacaoDoExtrato(db: Banco, ator: Ator | null,
       await travar(trx, quem.unidadeId);
       const [c] = await lerConciliacoes(trx, quem.unidadeId, [d.conciliacaoId]);
       if (!c) throw new ErroDeRegra("nao_encontrado", "Conciliação não encontrada.");
+      if (c.tipo === "aporte_socio" && !pode(quem.cargoAtivo, "financeiro.socios")) throw new ErroDeRegra("sem_permissao", "Só os sócios desfazem a conciliação do aporte do sócio.");
       if (c.desfeita) throw new ErroDeRegra("conflito", "Esta conciliação já foi desfeita.");
       await sql`INSERT INTO fin_conciliacao_desfeita (conciliacao_id, motivo, por) VALUES (${c.id}, ${d.motivo}, ${quem.usuarioId})`.execute(trx);
       await auditar(trx, {
         usuarioId: quem.usuarioId,
-        acao: "financeiro.gerenciar",
+        acao: c.tipo === "aporte_socio" ? "financeiro.socios" : "financeiro.gerenciar",
         resultado: "permitido",
         alvoTipo: ALVO,
         alvoId: c.id,
@@ -462,42 +567,81 @@ export async function verConciliacao(db: Banco, ator: Ator | null, filtro: { con
             AND NOT EXISTS (SELECT 1 FROM fin_conciliacao_linha cl JOIN fin_conciliacao_vigente v ON v.id = cl.conciliacao_id WHERE cl.linha_id = m.id))
       ORDER BY l.dia, l.id LIMIT ${L.linhasPorLeitura + 1}`.execute(db)
   ).rows.map((l) => ({ ...l, valorCentavos: Number(l.valorCentavos) }));
-  const cortada = linhas.length > L.linhasPorLeitura || pagamentos.length > L.itensPorLeitura || recebiveis.length > L.itensPorLeitura || outrasLinhas.length > L.linhasPorLeitura;
-  const [ls, ps, rs, os] = [linhas.slice(0, L.linhasPorLeitura), pagamentos.slice(0, L.itensPorLeitura), recebiveis.slice(0, L.itensPorLeitura), outrasLinhas.slice(0, L.linhasPorLeitura)];
+  // Os aportes dos sócios que entraram nesta conta: só para quem vê o movimento dos sócios (R6; D145).
+  const veSocios = pode(quem.cargoAtivo, "financeiro.socios");
+  const aportes = !veSocios
+    ? []
+    : (
+        await sql<Omit<AporteParaConciliar, "valorCentavos"> & { valorCentavos: string }>`
+          SELECT m.id AS "socioMovimentoId", s.nome AS socio, to_char(m.dia, 'YYYY-MM-DD') AS dia, m.valor_centavos::text AS "valorCentavos", m.descricao,
+            (SELECT i.conciliacao_id::int FROM fin_conciliacao_item i JOIN fin_conciliacao_vigente x ON x.id = i.conciliacao_id WHERE i.socio_movimento_id = m.id) AS "conciliacaoId"
+          FROM fin_socio_movimento m JOIN usuario s ON s.id = m.socio_id
+          WHERE m.unidade_id = ${quem.unidadeId} AND m.tipo = 'aporte' AND m.conta_financeira_id = ${contaId} AND m.dia BETWEEN ${deM}::date AND ${ateM}::date
+            AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno e WHERE e.movimento_id = m.id)
+          ORDER BY m.dia, m.id LIMIT ${L.itensPorLeitura + 1}`.execute(db)
+      ).rows.map((a) => ({ ...a, valorCentavos: Number(a.valorCentavos) }));
+  const cortada =
+    linhas.length > L.linhasPorLeitura || pagamentos.length > L.itensPorLeitura || recebiveis.length > L.itensPorLeitura || outrasLinhas.length > L.linhasPorLeitura || aportes.length > L.itensPorLeitura;
+  const [ls, ps, rs, os, as] = [
+    linhas.slice(0, L.linhasPorLeitura),
+    pagamentos.slice(0, L.itensPorLeitura),
+    recebiveis.slice(0, L.itensPorLeitura),
+    outrasLinhas.slice(0, L.linhasPorLeitura),
+    aportes.slice(0, L.itensPorLeitura),
+  ];
 
-  const sugestoes = sugerirPares({ linhas: ls, pagamentos: ps, recebiveis: rs, outrasLinhas: os });
-  const extratoAte =
-    (
-      await sql<{ d: string | null }>`
-        SELECT to_char(max(i.fim), 'YYYY-MM-DD') AS d FROM fin_extrato_importacao i
-        WHERE i.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM fin_extrato_estorno e WHERE e.importacao_id = i.id)`.execute(db)
-    ).rows[0]?.d ?? null;
+  const { sugestoes, cortadas } = sugerirPares({ linhas: ls, pagamentos: ps, recebiveis: rs, outrasLinhas: os, aportes: as });
+  // Os trechos de dias cobertos pelo extrato que vale desta conta (a união dos períodos das importações; L1 da revisão do PR 802).
+  const periodos = (
+    await sql<{ inicio: string; fim: string }>`
+      SELECT to_char(i.inicio, 'YYYY-MM-DD') AS inicio, to_char(i.fim, 'YYYY-MM-DD') AS fim FROM fin_extrato_importacao i
+      WHERE i.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM fin_extrato_estorno e WHERE e.importacao_id = i.id) ORDER BY i.inicio, i.fim`.execute(db)
+  ).rows;
+  const trechos = juntarPeriodos(periodos);
+  const extratoAte = trechos.length ? trechos[trechos.length - 1]!.fim : null;
+  /** O fim do trecho coberto que contém o dia (nulo: o dia não tem extrato importado). */
+  const fimDoTrecho = (dia: string) => trechos.find((t) => t.inicio <= dia && dia <= t.fim)?.fim ?? null;
 
   // O lado do sistema no período (e o que alguma sugestão usa, mesmo um pouco fora dele).
-  const usados = { b: new Set(sugestoes.flatMap((s) => s.baixaIds)), r: new Set(sugestoes.flatMap((s) => s.recebivelIds)), l: new Set(sugestoes.flatMap((s) => (s.parLinhaId ? [s.parLinhaId] : []))) };
+  const usados = {
+    b: new Set(sugestoes.flatMap((s) => s.baixaIds)),
+    r: new Set(sugestoes.flatMap((s) => s.recebivelIds)),
+    a: new Set(sugestoes.flatMap((s) => s.aporteIds)),
+    l: new Set(sugestoes.flatMap((s) => (s.parLinhaId ? [s.parLinhaId] : []))),
+  };
   const noPeriodo = (dia: string) => dia >= de && dia <= ate;
   const pagamentosDaVisao = ps.filter((p) => noPeriodo(p.dia) || usados.b.has(p.baixaId));
   const recebiveisDaVisao = rs.filter((r) => noPeriodo(r.dataPrevista ?? r.diaDaVenda) || usados.r.has(r.recebivelId));
+  const aportesDaVisao = as.filter((a) => noPeriodo(a.dia) || usados.a.has(a.socioMovimentoId));
 
   const idsDasConciliacoes = (
     await sql<{ id: number }>`
       SELECT DISTINCT cl.conciliacao_id::int AS id FROM fin_conciliacao_linha cl JOIN fin_extrato_linha_valida l ON l.id = cl.linha_id
       WHERE l.conta_id = ${contaId} AND l.dia BETWEEN ${de}::date AND ${ate}::date`.execute(db)
   ).rows.map((x) => x.id);
-  const conciliacoes = await lerConciliacoes(db, quem.unidadeId, idsDasConciliacoes);
+  const conciliacoes = await lerConciliacoes(db, quem.unidadeId, idsDasConciliacoes, veSocios);
 
+  // Sem par no extrato: só num dia COBERTO pelo extrato importado, com mais de 5 dias úteis de extrato importado depois dele, sem
+  // buraco no meio (o dia de um mês que não foi importado não é divergência: não dá para saber; L1 da revisão do PR 802, D144).
   const D = L.diasUteisParaDivergir;
   const semParNoExtrato: DivergenciasDaConciliacao["semParNoExtrato"] = [];
-  if (extratoAte) {
-    for (const p of pagamentosDaVisao)
-      if (p.conciliacaoId === null && noPeriodo(p.dia) && p.dia <= extratoAte && diasUteisEntre(p.dia, extratoAte) > D)
-        semParNoExtrato.push({ tipo: "baixa", id: p.baixaId, dia: p.dia, valorCentavos: p.valorCentavos, diasUteis: diasUteisEntre(p.dia, extratoAte) });
-    for (const r of recebiveisDaVisao) {
-      const dia = r.dataPrevista ?? r.diaDaVenda;
-      if (r.conciliacaoId === null && noPeriodo(dia) && dia <= extratoAte && diasUteisEntre(dia, extratoAte) > D)
-        semParNoExtrato.push({ tipo: "recebivel", id: r.recebivelId, dia, valorCentavos: r.liquidoCentavos ?? r.brutoCentavos, diasUteis: diasUteisEntre(dia, extratoAte) });
-    }
-  }
+  const semPar = (tipo: "baixa" | "recebivel" | "aporte_socio", id: number, dia: string, valorCentavos: number) => {
+    const fim = fimDoTrecho(dia);
+    if (fim && noPeriodo(dia) && diasUteisEntre(dia, fim) > D) semParNoExtrato.push({ tipo, id, dia, valorCentavos, diasUteis: diasUteisEntre(dia, fim) });
+  };
+  for (const p of pagamentosDaVisao) if (p.conciliacaoId === null) semPar("baixa", p.baixaId, p.dia, p.valorCentavos);
+  for (const r of recebiveisDaVisao) if (r.conciliacaoId === null) semPar("recebivel", r.recebivelId, r.dataPrevista ?? r.diaDaVenda, r.liquidoCentavos ?? r.brutoCentavos);
+  for (const a of aportesDaVisao) if (a.conciliacaoId === null) semPar("aporte_socio", a.socioMovimentoId, a.dia, a.valorCentavos);
+  // Os depósitos do cofre do período, em todas as contas de banco da loja (D143): a lista e o total, para a tela.
+  const depositos = (
+    await sql<{ conciliacaoId: number; linhaId: number; contaId: number; conta: string; dia: string; valorCentavos: string; observacao: string; por: string; em: string }>`
+      SELECT c.id::int AS "conciliacaoId", l.id::int AS "linhaId", l.conta_id AS "contaId", k.nome AS conta, to_char(l.dia, 'YYYY-MM-DD') AS dia,
+        l.valor_centavos::text AS "valorCentavos", c.observacao, u.nome AS por, to_char(c.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS em
+      FROM fin_conciliacao_vigente c JOIN fin_conciliacao_linha cl ON cl.conciliacao_id = c.id AND cl.papel = 'extrato'
+      JOIN fin_extrato_linha l ON l.id = cl.linha_id JOIN fin_conta k ON k.id = l.conta_id JOIN usuario u ON u.id = c.por
+      WHERE c.unidade_id = ${quem.unidadeId} AND c.tipo = 'deposito_cofre' AND l.dia BETWEEN ${de}::date AND ${ate}::date
+      ORDER BY l.dia, l.id`.execute(db)
+  ).rows.map((x) => ({ ...x, valorCentavos: Number(x.valorCentavos) }));
   const divergencias: DivergenciasDaConciliacao = {
     semParNoExtrato,
     semParNoSistema: ls
@@ -523,12 +667,28 @@ export async function verConciliacao(db: Banco, ator: Ator | null, filtro: { con
     linhas: ls,
     pagamentos: pagamentosDaVisao,
     recebiveis: recebiveisDaVisao,
+    aportes: aportesDaVisao,
     outrasLinhas: os.filter((o) => usados.l.has(o.id)),
     sugestoes,
+    avisoDeSugestoes: cortadas ? AVISO_DE_SUGESTOES_CORTADAS : null,
     divergencias,
+    depositosDoCofre: { lista: depositos, totalCentavos: depositos.reduce((a, x) => a + x.valorCentavos, 0) },
     conciliacoes,
     cortada,
     podeConciliar: pode(quem.cargoAtivo, "financeiro.gerenciar"),
+    veSocios,
   };
+}
+
+/** Junta os períodos das importações em trechos sem buraco (dois que se tocam, ou dias seguidos, viram um). */
+function juntarPeriodos(periodos: { inicio: string; fim: string }[]): { inicio: string; fim: string }[] {
+  const trechos: { inicio: string; fim: string }[] = [];
+  for (const p of [...periodos].sort((a, b) => a.inicio.localeCompare(b.inicio))) {
+    const ultimo = trechos[trechos.length - 1];
+    if (ultimo && p.inicio <= maisDias(ultimo.fim, 1)) {
+      if (p.fim > ultimo.fim) ultimo.fim = p.fim;
+    } else trechos.push({ ...p });
+  }
+  return trechos;
 }
 

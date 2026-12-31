@@ -514,7 +514,7 @@ export const PERMISSOES_DAS_TABELAS = `
         REVOKE INSERT, UPDATE ON fin_conciliacao, fin_conciliacao_linha, fin_conciliacao_item, fin_conciliacao_desfeita, fin_conciliacao_vigente FROM erp_app;
         GRANT INSERT (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, observacao, origem, por) ON fin_conciliacao TO erp_app;
         GRANT INSERT (conciliacao_id, linha_id, papel) ON fin_conciliacao_linha TO erp_app;
-        GRANT INSERT (conciliacao_id, baixa_id, recebivel_id) ON fin_conciliacao_item TO erp_app;
+        GRANT INSERT (conciliacao_id, baixa_id, recebivel_id, socio_movimento_id) ON fin_conciliacao_item TO erp_app;
         GRANT INSERT (conciliacao_id, motivo, por) ON fin_conciliacao_desfeita TO erp_app;
       END IF;
     END $fin0185$;

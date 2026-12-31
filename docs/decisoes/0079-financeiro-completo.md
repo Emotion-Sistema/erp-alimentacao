@@ -1468,6 +1468,47 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
 - **D140. Quem desfaz:** quem tem `financeiro.gerenciar`, não só quem conciliou (o pedido do coordenador; diferente do estorno do
   pagamento, D23). Se o responsável quiser como a D23, é uma linha a mais no domínio.
 
+### Revisão do PR 802 (reprovado no head 943233ce; decisões do coordenador)
+- **B1 (bloqueante), o sinal:** a linha do extrato e o valor do sistema têm o **mesmo sinal** (no domínio e no banco, a regra
+  `fin_conciliacao_mesmo_sinal`): o pagamento com uma entrada, ou o valor a receber com uma saída, eram aceitos com a diferença
+  explicada. A devolução do cartão (valor a receber negativo) casa com a saída. Hipótese D141.
+- **B2 (bloqueante), o limite da sugestão:** até 5 sugestões por linha (as melhores) e 2.000 ao todo, com o aviso "Há mais
+  sugestões do que as mostradas: filtre o período ou a conta."; o "confirmável" conta todas, também as cortadas. A procura é por
+  valor e por dia (nunca todas contra todas). Medido: um mês com 110 vendas por dia e uma linha por venda, com só 5 preços (o pior
+  caso: 3.410 linhas x 3.410 valores a receber, 491.260 pares possíveis) leva de 0,6 a 0,9 s na função; com valores todos diferentes,
+  18 ms. Hipótese D142.
+- **D130 ajustada:** o depósito do cofre pede **observação** (no domínio e no banco, `fin_conciliacao_deposito_explica`); a leitura
+  traz a lista e o total dos depósitos do cofre do período, em todas as contas de banco da loja. O coordenador pergunta ao
+  responsável se o depósito deve ser lançado antes (então ele vira item e ganha a sugestão). Hipótese D143.
+- **L1, o buraco no extrato:** "sem par no extrato" só vale num dia coberto pela união dos períodos das importações que valem da
+  conta, e com mais de 5 dias úteis cobertos depois dele, sem buraco. Hipótese D144.
+- **Par novo, o aporte do sócio** (`aporte_socio`): a entrada do extrato e o aporte (0220) que entrou NAQUELA conta. Mesmo sinal,
+  mesma trava, um por conciliação em vigor, sem diferença. Hipótese D145.
+- **L2:** "confirmar os exatos" confere de novo se apareceu outro candidato igual (o mesmo valor e o mesmo dia); se apareceu, o par
+  não entra e volta em `ambiguas`. Hipótese D146.
+- **L3 (para a tela, PR 15):** quando a taxa do cartão muda depois da conciliação (o previsto ganha versão nova), a tela sugere
+  desfazer e refazer a conciliação do valor a receber (a conciliação guarda a versão do previsto que usou).
+
+### Hipóteses da revisão do PR 802 (decisões do coordenador; aguardam o "ok" do responsável)
+- **D141. O mesmo sinal:** a saída da conta só casa com o que saiu (o pagamento, a devolução do cartão, a transferência que saiu); a
+  entrada, com o que entrou (o valor a receber, o aporte, o depósito, a transferência que entrou). Vale também para a soma dos itens
+  (o repasse com vendas e devoluções tem de dar o mesmo sinal da linha).
+- **D142. O limite da sugestão:** 5 por linha, na ordem: exata, a mais perto, o menor grupo; 2.000 ao todo, ficando primeiro as
+  confirmáveis, depois as exatas, depois as mais perto. Passou de um ou de outro: o aviso.
+- **D143. O depósito do cofre** pede observação (3 a 300 letras, como as outras): de onde veio o dinheiro. A lista dos depósitos do
+  período é da loja inteira (o cofre é um só), com a conta de cada um.
+- **D144. Os dias cobertos:** os períodos das importações que valem se juntam quando se cruzam ou se tocam (o dia seguinte). O
+  item fica em "sem par no extrato" só se o dia dele está num trecho coberto e o trecho continua por mais de 5 dias úteis depois.
+- **D145. O aporte do sócio:** só os sócios e o programador (`financeiro.socios`, R6) veem os aportes na leitura, as sugestões de
+  aporte e os itens da conciliação de aporte (para o financeiro e o administrador, a conciliação aparece com o tipo e a linha, sem os
+  itens: `oculto`), e conciliam ou desfazem; o banco confere o cargo (como o movimento dos sócios, 0220). Só o aporte que entrou numa
+  conta do financeiro (o que pagou uma conta a pagar direto não passou pelo banco); a retirada e o pró-labore ficam de fora por ora.
+  Sem diferença. O estorno do aporte conciliado é recusado (desfaça antes), sob a mesma trava do extrato da loja. A auditoria usa a
+  ação `financeiro.socios` (só quem vê o movimento dos sócios vê os detalhes).
+- **D146. O ambíguo no "confirmar os exatos":** outra linha sem par da mesma conta com o mesmo dia e valor, ou outro item livre do
+  mesmo tipo com o mesmo dia e valor (o pagamento desta conta, o valor a receber com essa data prevista, o aporte desta conta, a outra
+  ponta noutra conta). O par volta com o motivo "Apareceu outro par igual"; a pessoa confirma um a um.
+
 ### Limites conhecidos
 - O **saldo do extrato x o saldo calculado** (o PR 15 fala nele) não está neste PR: o saldo calculado depende de todos os movimentos
   da conta, que é o fluxo de caixa (PR 17).
@@ -1475,14 +1516,17 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   não aparece como sugestão (a pessoa escolhe os itens e confirma).
 
 ### Evidência
-- `packages/dominio/testes/financeiro-conciliacao.teste.ts` (16 testes, PostgreSQL real, banco só do arquivo, a gestão e o worker nos
+- `packages/dominio/testes/financeiro-conciliacao.teste.ts` (24 testes; 8 da revisão do PR 802: o sinal e a devolução, os limites da
+  sugestão com a medida de 110 vendas por dia, o aviso no servidor, o depósito com observação e a lista, o aporte do sócio e a corrida
+  dele com o estorno, o buraco no extrato, o ambíguo no "confirmar os exatos"; PostgreSQL real, banco só do arquivo, a gestão e o worker nos
   papéis de verdade, as pessoas pelo login): os dias úteis e a sugestão (a ambígua não é confirmável); permissões cargo por cargo com
   a recusa na auditoria; o pagamento (exato, o clique repetido, uma conciliação por linha e por pagamento, o de outra conta, N para 1,
   valor diferente só com observação); o estorno do pagamento conciliado; os valores a receber (um a um, o repasse do dia, a folga de 2
   dias úteis, o sem taxa); o depósito do cofre e a transferência; confirmar os exatos; desfazer e a geração; o estorno da importação
   conciliada; as divergências; a virada do dia no fuso da loja (UTC+14 e UTC−12); e as corridas (duas pessoas na mesma linha, a
   conciliação e o estorno da importação nos dois sentidos, desfazer e conciliar, a conciliação e o estorno do pagamento).
-- `packages/banco/testes/migracao-0239.teste.ts` (6 testes): ida e volta com o retrato do banco inteiro igual (e, por fora, nada da
+- `packages/banco/testes/migracao-0239.teste.ts` (7 testes; o da revisão do PR 802 por SQL direto: o sinal, a observação do depósito e
+  o aporte, e as corridas do aporte com o estorno dele): ida e volta com o retrato do banco inteiro igual (e, por fora, nada da
   0239 sobrando e a regra do estorno da importação igual ao texto da 0232: o "antes" pode vir do molde desfeito pela mesma volta, e
   a sabotagem da volta ficou verde sem isto); dados gravados antes da ida; as regras por SQL direto como `erp_app` e `erp_worker`; as corridas por SQL direto; a volta recusada com dados e com uma
   conciliação gravada ao mesmo tempo.

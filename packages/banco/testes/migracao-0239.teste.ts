@@ -119,7 +119,18 @@ async function base() {
     await semGatilhos("INSERT INTO fin_recebivel_previsto (recebivel_id, versao) VALUES ($1, 1)", [id]);
     return id;
   };
-  return { unidade, pessoa, conta, extrato, pagamento, recebivel };
+  /** Um aporte do sócio que entrou nesta conta, gravado por fora das regras (a pessoa da base é sócia da loja aqui). */
+  const aporte = async (contaFinanceira: number, d: string, valor: number, tipo = "aporte") => {
+    const chave = `m239-${randomUUID()}`;
+    await semGatilhos(
+      "INSERT INTO fin_socio_movimento (unidade_id, socio_id, tipo, valor_centavos, dia, conta_financeira_id, descricao, chave, por) VALUES ($1, $2, $3, $4, $5, $6, 'Aporte fictício', $7, $2)",
+      [unidade, pessoa, tipo, valor, d, contaFinanceira, chave],
+    );
+    return (await q<{ id: number }>("SELECT id FROM fin_socio_movimento WHERE chave = $1", [chave]))[0]!.id;
+  };
+  /** A pessoa vira sócia (gerente geral) da loja: o banco confere quem concilia o aporte. */
+  const socia = () => q("INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) VALUES ($1, 'gerente_geral', $2)", [pessoa, unidade]);
+  return { unidade, pessoa, conta, extrato, pagamento, recebivel, aporte, socia };
 }
 type Base = Awaited<ReturnType<typeof base>>;
 
@@ -133,6 +144,7 @@ async function conciliar(
     par?: number;
     baixas?: number[];
     recebiveis?: number[];
+    aportes?: number[];
     itens?: number;
     extrato: number;
     sistema: number;
@@ -147,11 +159,15 @@ async function conciliar(
   return numaTransacao(
     x,
     async () => {
-      const itens = [...(o.baixas ?? []).map((id) => ["baixa_id", id] as const), ...(o.recebiveis ?? []).map((id) => ["recebivel_id", id] as const)];
+      const itens = [
+        ...(o.baixas ?? []).map((id) => ["baixa_id", id] as const),
+        ...(o.recebiveis ?? []).map((id) => ["recebivel_id", id] as const),
+        ...(o.aportes ?? []).map((id) => ["socio_movimento_id", id] as const),
+      ];
       const id = (
         await x.query<{ id: number }>(
           "INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, observacao, origem, por) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id::int AS id",
-          [b.unidade, o.tipo, o.itens ?? itens.length, o.extrato, o.sistema, o.observacao ?? null, o.origem ?? "uma", b.pessoa],
+          [b.unidade, o.tipo, o.itens ?? itens.length, o.extrato, o.sistema, o.observacao === undefined && o.tipo === "deposito_cofre" ? "Envelopes do cofre" : (o.observacao ?? null), o.origem ?? "uma", b.pessoa],
         )
       ).rows[0]!.id;
       if (!o.semLinha) await x.query("INSERT INTO fin_conciliacao_linha (conciliacao_id, linha_id, papel) VALUES ($1, $2, 'extrato')", [id, o.linha]);
@@ -283,11 +299,11 @@ describe("migração 0239: a conciliação do extrato", () => {
           },
         }),
       ).rejects.toThrow(/Os itens não batem/);
-      await expect(conciliar(x, b, { tipo: "recebivel", linha: L3, baixas: [baixa], extrato: 3_000, sistema: -15_200, observacao: "Tipo errado" })).rejects.toThrow(/só entra numa conciliação de pagamento/);
+      await expect(conciliar(x, b, { tipo: "recebivel", linha: L0, baixas: [baixa], extrato: -15_200, sistema: -15_200 })).rejects.toThrow(/só entra numa conciliação de pagamento/);
       // O depósito do cofre é entrada; a transferência, entre duas contas, com as pontas iguais; a diferença pede observação.
       await expect(conciliar(x, b, { tipo: "deposito_cofre", linha: L2, extrato: -50_000, sistema: -50_000 })).rejects.toThrow(/é uma entrada/);
       await expect(conciliar(x, b, { tipo: "transferencia", linha: L2, par: L1, extrato: -50_000, sistema: -80_000, observacao: "Não bate" })).rejects.toThrow(/fin_conciliacao_sem_diferenca/);
-      await expect(conciliar(x, b, { tipo: "transferencia", linha: L2, par: L4, extrato: -50_000, sistema: 1_000, observacao: "Não bate" })).rejects.toThrow(/fin_conciliacao_sem_diferenca/);
+      await expect(conciliar(x, b, { tipo: "transferencia", linha: L2, par: L4, extrato: -50_000, sistema: -1_000, observacao: "Não bate" })).rejects.toThrow(/fin_conciliacao_sem_diferenca/);
       // A outra ponta é a linha de verdade (o valor dela com o sinal trocado) e de outra conta.
       const outroValor = await b.extrato(segundo, [{ dia: ontem, valor: 40_000 }]);
       await expect(conciliar(x, b, { tipo: "transferencia", linha: L2, par: outroValor.linhas[0], extrato: -50_000, sistema: -50_000 })).rejects.toThrow(/Os valores não batem/);
@@ -351,6 +367,51 @@ describe("migração 0239: a conciliação do extrato", () => {
     }
   });
 
+  it("revisão do PR 802, por SQL direto: o mesmo sinal, a observação do depósito e o aporte do sócio", { timeout: 120_000 }, async () => {
+    const b = await base();
+    await c.query(PERMISSOES_DAS_TABELAS);
+    const banco = await b.conta();
+    const outra = await b.conta();
+    const ontem = await dia(1);
+    const e = await b.extrato(banco, [{ dia: ontem, valor: 9_000 }, { dia: ontem, valor: -9_000 }, { dia: ontem, valor: 1_500 }, { dia: ontem, valor: 9_000 }]);
+    const [L0, L1, L2, L3] = e.linhas as [number, number, number, number];
+    const baixa = await b.pagamento(banco, ontem, { principal: 9_000 });
+    const ap = await b.aporte(banco, ontem, 9_000);
+    const daOutra = await b.aporte(outra, ontem, 1_500);
+    const retirada = await b.aporte(banco, ontem, 9_000, "retirada");
+    await comoPapel("erp_app", async (x) => {
+      // O mesmo sinal: o pagamento (saída) com a entrada, mesmo com a diferença explicada.
+      await expect(conciliar(x, b, { tipo: "baixa", linha: L0, baixas: [baixa], extrato: 9_000, sistema: -9_000, observacao: "Inverteu" })).rejects.toThrow(/fin_conciliacao_mesmo_sinal/);
+      // O depósito do cofre sem observação.
+      await expect(conciliar(x, b, { tipo: "deposito_cofre", linha: L0, extrato: 9_000, sistema: 9_000, observacao: null })).rejects.toThrow(/fin_conciliacao_deposito_explica/);
+      // O aporte: só a sócia concilia.
+      await expect(conciliar(x, b, { tipo: "aporte_socio", linha: L0, aportes: [ap], extrato: 9_000, sistema: 9_000 })).rejects.toThrow(/Só os sócios conciliam o aporte/);
+      await b.socia();
+      // O tipo certo, o aporte (não a retirada), a conta onde entrou, o mesmo sinal, sem diferença.
+      await expect(conciliar(x, b, { tipo: "aporte_socio", linha: L0, baixas: [baixa], extrato: 9_000, sistema: 9_000 })).rejects.toThrow(/só entra numa conciliação de pagamento/);
+      await expect(conciliar(x, b, { tipo: "baixa", linha: L1, aportes: [ap], extrato: -9_000, sistema: -9_000 })).rejects.toThrow(/só entra numa conciliação de aporte/);
+      await expect(conciliar(x, b, { tipo: "aporte_socio", linha: L3, aportes: [retirada], extrato: 9_000, sistema: 9_000 })).rejects.toThrow(/Aporte do sócio não encontrado/);
+      await expect(conciliar(x, b, { tipo: "aporte_socio", linha: L2, aportes: [daOutra], extrato: 1_500, sistema: 1_500 })).rejects.toThrow(/entrou em outra conta/);
+      await expect(conciliar(x, b, { tipo: "aporte_socio", linha: L0, aportes: [ap], extrato: 9_000, sistema: 8_000, observacao: "Diferença" })).rejects.toThrow(/fin_conciliacao_sem_diferenca/);
+      const id = await conciliar(x, b, { tipo: "aporte_socio", linha: L0, aportes: [ap], extrato: 9_000, sistema: 9_000 });
+      await expect(conciliar(x, b, { tipo: "aporte_socio", linha: L3, aportes: [ap], extrato: 9_000, sistema: 9_000 })).rejects.toThrow(/O aporte já está conciliado/);
+      // O estorno do aporte conciliado: recusado; desfeita a conciliação, entra; o estornado não se concilia.
+      await expect(numaTransacao(x, () => x.query("INSERT INTO fin_socio_movimento_estorno (movimento_id, motivo, por) VALUES ($1, 'Errado', $2)", [ap, b.pessoa]))).rejects.toThrow(/está conciliado com o extrato/);
+      await x.query("INSERT INTO fin_conciliacao_desfeita (conciliacao_id, motivo, por) VALUES ($1, 'Lançado errado', $2)", [id, b.pessoa]);
+      await numaTransacao(x, () => x.query("INSERT INTO fin_socio_movimento_estorno (movimento_id, motivo, por) VALUES ($1, 'Errado', $2)", [ap, b.pessoa]));
+      await expect(conciliar(x, b, { tipo: "aporte_socio", linha: L3, aportes: [ap], extrato: 9_000, sistema: 9_000 })).rejects.toThrow(/O aporte foi estornado/);
+    });
+    // Quem não é sócio não desfaz a conciliação do aporte.
+    const ap2 = await b.aporte(banco, ontem, 1_500);
+    const l2 = await b.extrato(banco, [{ dia: ontem, valor: 1_500 }]);
+    const id2 = await comoPapel("erp_app", (x) => conciliar(x, b, { tipo: "aporte_socio", linha: l2.linhas[0]!, aportes: [ap2], extrato: 1_500, sistema: 1_500 }));
+    // A pessoa deixa de ser sócia (o cargo removido, como a gestão faz: com quem removeu).
+    await semGatilhos("UPDATE usuario_perfil SET removido_em = now(), removido_por = $1 WHERE usuario_id = $1 AND unidade_id = $2", [b.pessoa, b.unidade]);
+    await comoPapel("erp_app", async (x) => {
+      await expect(x.query("INSERT INTO fin_conciliacao_desfeita (conciliacao_id, motivo, por) VALUES ($1, 'Não sou sócia', $2)", [id2, b.pessoa])).rejects.toThrow(/Só os sócios desfazem/);
+    });
+  });
+
   it("ao mesmo tempo, por SQL direto: o segundo espera a trava (do extrato ou da conta a pagar) e vê o primeiro", { timeout: 120_000 }, async () => {
     const b = await base();
     await c.query(PERMISSOES_DAS_TABELAS);
@@ -402,7 +463,7 @@ describe("migração 0239: a conciliação do extrato", () => {
     expect(
       await corrida(
         async (x) => {
-          const id = (await x.query<{ id: number }>("INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, origem, por) VALUES ($1, 'deposito_cofre', 0, 4000, 4000, 'uma', $2) RETURNING id::int AS id", [b.unidade, b.pessoa])).rows[0]!.id;
+          const id = (await x.query<{ id: number }>("INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, observacao, origem, por) VALUES ($1, 'deposito_cofre', 0, 4000, 4000, 'Envelopes do cofre', 'uma', $2) RETURNING id::int AS id", [b.unidade, b.pessoa])).rows[0]!.id;
           await x.query("INSERT INTO fin_conciliacao_linha (conciliacao_id, linha_id, papel) VALUES ($1, $2, 'extrato')", [id, L2]);
         },
         (y) => numaTransacao(y, () => y.query("INSERT INTO fin_extrato_estorno (importacao_id, motivo, por) VALUES ($1, 'Ao mesmo tempo', $2)", [e.importacao, b.pessoa])),
@@ -420,7 +481,7 @@ describe("migração 0239: a conciliação do extrato", () => {
     expect(
       await corrida(
         async (x) => {
-          const id = (await x.query<{ id: number }>("INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, origem, por) VALUES ($1, 'deposito_cofre', 0, 5000, 5000, 'uma', $2) RETURNING id::int AS id", [b.unidade, b.pessoa])).rows[0]!.id;
+          const id = (await x.query<{ id: number }>("INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, observacao, origem, por) VALUES ($1, 'deposito_cofre', 0, 5000, 5000, 'Envelopes do cofre', 'uma', $2) RETURNING id::int AS id", [b.unidade, b.pessoa])).rows[0]!.id;
           await x.query("INSERT INTO fin_conciliacao_linha (conciliacao_id, linha_id, papel) VALUES ($1, $2, 'extrato')", [id, L3]);
         },
         (y) => conciliar(y, b, { tipo: "deposito_cofre", linha: L3, extrato: 5_000, sistema: 5_000 }),
@@ -428,6 +489,31 @@ describe("migração 0239: a conciliação do extrato", () => {
       ),
     ).toMatch(/já está conciliada/);
     expect(await vigentes(L3)).toBe(1);
+    // O aporte do sócio conciliado numa transação aberta: o estorno dele espera a trava do extrato e é recusado; e o estorno aberto
+    // faz a conciliação do aporte esperar e ser recusada.
+    await b.socia();
+    const ap1 = await b.aporte(banco, ontem, 7_100);
+    const ap2 = await b.aporte(banco, ontem, 7_200);
+    const la = await b.extrato(banco, [{ dia: ontem, valor: 7_100 }, { dia: ontem, valor: 7_200 }]);
+    const estornosDoAporte = async (m: number) => (await q<{ n: number }>("SELECT count(*)::int AS n FROM fin_socio_movimento_estorno WHERE movimento_id = $1", [m]))[0]!.n;
+    expect(
+      await corrida(
+        async (x) => {
+          const id = (await x.query<{ id: number }>("INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, origem, por) VALUES ($1, 'aporte_socio', 1, 7100, 7100, 'uma', $2) RETURNING id::int AS id", [b.unidade, b.pessoa])).rows[0]!.id;
+          await x.query("INSERT INTO fin_conciliacao_linha (conciliacao_id, linha_id, papel) VALUES ($1, $2, 'extrato')", [id, la.linhas[0]]);
+          await x.query("INSERT INTO fin_conciliacao_item (conciliacao_id, socio_movimento_id) VALUES ($1, $2)", [id, ap1]);
+        },
+        (y) => numaTransacao(y, () => y.query("INSERT INTO fin_socio_movimento_estorno (movimento_id, motivo, por) VALUES ($1, 'Ao mesmo tempo', $2)", [ap1, b.pessoa])),
+        async () => expect(await estornosDoAporte(ap1)).toBe(0),
+      ),
+    ).toMatch(/está conciliado com o extrato/);
+    expect(
+      await corrida(
+        (x) => x.query("INSERT INTO fin_socio_movimento_estorno (movimento_id, motivo, por) VALUES ($1, 'Ao mesmo tempo', $2)", [ap2, b.pessoa]),
+        (y) => conciliar(y, b, { tipo: "aporte_socio", linha: la.linhas[1]!, aportes: [ap2], extrato: 7_200, sistema: 7_200 }),
+        async () => expect(await vigentes(la.linhas[1]!)).toBe(0),
+      ),
+    ).toMatch(/O aporte foi estornado/);
     // Desfazer aberto: conciliar a mesma linha espera e, depois, entra (a linha ficou livre).
     const aDesfazer = (await q<{ id: number }>("SELECT conciliacao_id::int AS id FROM fin_conciliacao_linha WHERE linha_id = $1", [L3]))[0]!.id;
     expect(
@@ -454,7 +540,7 @@ describe("migração 0239: a conciliação do extrato", () => {
     await outra.connect();
     try {
       await outra.query("BEGIN");
-      const id = (await outra.query<{ id: number }>("INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, origem, por) VALUES ($1, 'deposito_cofre', 0, 900, 900, 'uma', $2) RETURNING id::int AS id", [b.unidade, b.pessoa])).rows[0]!.id;
+      const id = (await outra.query<{ id: number }>("INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, observacao, origem, por) VALUES ($1, 'deposito_cofre', 0, 900, 900, 'Envelopes do cofre', 'uma', $2) RETURNING id::int AS id", [b.unidade, b.pessoa])).rows[0]!.id;
       await outra.query("INSERT INTO fin_conciliacao_linha (conciliacao_id, linha_id, papel) VALUES ($1, $2, 'extrato')", [id, e.linhas[0]]);
       const volta = reverterUltima(URL, calado);
       await new Promise((r) => setTimeout(r, 700));

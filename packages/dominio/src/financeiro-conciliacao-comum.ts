@@ -4,7 +4,8 @@
  * - Os pares: a saída da conta e o pagamento de uma conta a pagar que saiu dela (`baixa`); a entrada e os valores a receber do
  *   cartão e do vale (`recebivel`, um ou vários: o repasse que junta as vendas de um dia, D129); a entrada que é o dinheiro do cofre
  *   depositado (`deposito_cofre`, D130); a saída de uma conta e a entrada noutra conta da loja (`transferencia`, o repasse do
- *   Mercado Pago para o banco, D131).
+ *   Mercado Pago para o banco, D131); a entrada e o aporte de um sócio que entrou nela (`aporte_socio`, só para quem vê o movimento
+ *   dos sócios, R6; D145). O extrato e o sistema têm sempre o mesmo sinal (D141).
  * - A sugestão (H8): valor exato e dia perto (até 3 dias úteis; no cartão, até 2 da data prevista). Nunca concilia sozinha: a pessoa
  *   confirma, uma a uma ou "confirmar os exatos" (valor E dia iguais, e sem outra sugestão disputando a linha ou o item).
  * - As divergências: a linha do extrato sem par há mais de 5 dias úteis (até hoje); o pagamento ou o valor a receber sem par há
@@ -12,7 +13,7 @@
  * - Dia útil: segunda a sexta. Feriado não entra (não inventamos calendário, como a D77); a folga cobre o feriado.
  */
 
-export const TIPOS_DE_CONCILIACAO = ["baixa", "recebivel", "deposito_cofre", "transferencia"] as const;
+export const TIPOS_DE_CONCILIACAO = ["baixa", "recebivel", "deposito_cofre", "transferencia", "aporte_socio"] as const;
 export type TipoDeConciliacao = (typeof TIPOS_DE_CONCILIACAO)[number];
 
 export const NOME_DO_TIPO_DE_CONCILIACAO: Readonly<Record<TipoDeConciliacao, string>> = {
@@ -20,6 +21,7 @@ export const NOME_DO_TIPO_DE_CONCILIACAO: Readonly<Record<TipoDeConciliacao, str
   recebivel: "Valor a receber do cartão ou do vale",
   deposito_cofre: "Depósito do dinheiro do cofre",
   transferencia: "Transferência entre contas (ex.: repasse do Mercado Pago)",
+  aporte_socio: "Aporte de sócio",
 };
 
 export const LIMITES_DA_CONCILIACAO = {
@@ -38,6 +40,9 @@ export const LIMITES_DA_CONCILIACAO = {
   /** Quantas linhas do extrato e itens do sistema a leitura traz (mais que isso: período menor). */
   linhasPorLeitura: 5000,
   itensPorLeitura: 20_000,
+  /** As melhores sugestões de cada linha, e o teto de todas de uma vez (D142). */
+  sugestoesPorLinha: 5,
+  sugestoesMaximo: 2_000,
   observacaoMinima: 3,
   observacaoMaxima: 300,
 } as const;
@@ -83,7 +88,9 @@ export type ConciliacaoResumida = {
   observacao: string | null;
   /** As linhas do extrato dela: a conciliada e, na transferência, a da outra conta. */
   linhas: { id: number; contaId: number; conta: string; dia: string; valorCentavos: number; descricao: string; papel: "extrato" | "par" }[];
-  itens: { baixaId: number | null; recebivelId: number | null; previstoVersao: number | null; valorCentavos: number }[];
+  /** No aporte do sócio, para quem não vê o movimento dos sócios: os itens não vêm (`oculto`). */
+  itens: { baixaId: number | null; recebivelId: number | null; socioMovimentoId: number | null; previstoVersao: number | null; valorCentavos: number }[];
+  oculto?: boolean;
   por: string;
   em: string;
   desfeita: { motivo: string; por: string; em: string } | null;
@@ -128,6 +135,16 @@ export type RecebivelParaConciliar = {
   conciliacaoId: number | null;
 };
 
+/** O aporte de um sócio que entrou nesta conta (0220): só para quem vê o movimento dos sócios (R6). */
+export type AporteParaConciliar = {
+  socioMovimentoId: number;
+  socio: string;
+  dia: string;
+  valorCentavos: number;
+  descricao: string;
+  conciliacaoId: number | null;
+};
+
 /** A outra ponta possível de uma transferência: uma linha sem par de outra conta de banco da loja. */
 export type LinhaDeOutraConta = { id: number; contaId: number; conta: string; dia: string; valorCentavos: number; descricao: string };
 
@@ -136,6 +153,8 @@ export type SugestaoDePar = {
   tipo: TipoDeConciliacao;
   baixaIds: number[];
   recebivelIds: number[];
+  /** Os aportes dos sócios (só aparecem para quem vê o movimento dos sócios). */
+  aporteIds: number[];
   parLinhaId: number | null;
   valorSistemaCentavos: number;
   /** Dias úteis entre a linha e o item mais longe dela. */
@@ -147,8 +166,11 @@ export type SugestaoDePar = {
 };
 
 export type DivergenciasDaConciliacao = {
-  /** Pagamentos e valores a receber sem par, mais de 5 dias úteis antes do último dia de extrato importado da conta. */
-  semParNoExtrato: { tipo: "baixa" | "recebivel"; id: number; dia: string; valorCentavos: number; diasUteis: number }[];
+  /**
+   * Pagamentos, valores a receber e aportes sem par, num dia COBERTO pelo extrato importado da conta, com mais de 5 dias úteis de
+   * extrato importado depois dele, sem buraco (L1 da revisão do PR 802).
+   */
+  semParNoExtrato: { tipo: "baixa" | "recebivel" | "aporte_socio"; id: number; dia: string; valorCentavos: number; diasUteis: number }[];
   /** Linhas do extrato sem par há mais de 5 dias úteis (até hoje). */
   semParNoSistema: { linhaId: number; dia: string; valorCentavos: number; diasUteis: number }[];
   /** Conciliações em vigor com o valor do extrato diferente do valor do sistema. */
@@ -165,14 +187,22 @@ export type VisaoDaConciliacao = {
   linhas: LinhaParaConciliar[];
   pagamentos: PagamentoParaConciliar[];
   recebiveis: RecebivelParaConciliar[];
+  /** Os aportes dos sócios que entraram nesta conta (vazio para quem não vê o movimento dos sócios). */
+  aportes: AporteParaConciliar[];
   /** As linhas de outras contas que alguma sugestão de transferência usa. */
   outrasLinhas: LinhaDeOutraConta[];
   sugestoes: SugestaoDePar[];
+  /** Passou do limite de sugestões: nulo, ou o aviso para filtrar o período ou a conta (D142). */
+  avisoDeSugestoes: string | null;
   divergencias: DivergenciasDaConciliacao;
+  /** Os depósitos do cofre do período (em todas as contas de banco da loja), para a tela mostrar (D130 ajustada). */
+  depositosDoCofre: { lista: { conciliacaoId: number; linhaId: number; contaId: number; conta: string; dia: string; valorCentavos: number; observacao: string; por: string; em: string }[]; totalCentavos: number };
   conciliacoes: ConciliacaoResumida[];
   /** A leitura parou no limite (linhas ou itens): escolha um período menor. */
   cortada: boolean;
   podeConciliar: boolean;
+  /** Vê e concilia o aporte dos sócios (`financeiro.socios`). */
+  veSocios: boolean;
 };
 
 // ---------------------------------------------------------------- a sugestão (H8)
@@ -182,25 +212,28 @@ type ParaSugerir = {
   pagamentos: Pick<PagamentoParaConciliar, "baixaId" | "dia" | "valorCentavos" | "conciliacaoId">[];
   recebiveis: Pick<RecebivelParaConciliar, "recebivelId" | "dataPrevista" | "liquidoCentavos" | "maquininha" | "forma" | "bandeira" | "conciliacaoId">[];
   outrasLinhas: Pick<LinhaDeOutraConta, "id" | "dia" | "valorCentavos">[];
+  /** Os aportes dos sócios desta conta (só para quem vê o movimento dos sócios; vazio para os outros). */
+  aportes?: Pick<AporteParaConciliar, "socioMovimentoId" | "dia" | "valorCentavos" | "conciliacaoId">[];
 };
 
-function porValor<T>(itens: T[], valor: (t: T) => number): Map<number, T[]> {
-  const m = new Map<number, T[]>();
-  for (const t of itens) {
-    const v = valor(t);
-    const lista = m.get(v);
-    if (lista) lista.push(t);
-    else m.set(v, [t]);
-  }
-  return m;
-}
+export type SugestoesDePar = {
+  sugestoes: SugestaoDePar[];
+  /** Quantas sugestões havia ao todo (antes dos limites por linha e do total). */
+  total: number;
+  /** Passou do limite: há mais sugestões do que as mostradas (filtre o período ou a conta). */
+  cortadas: boolean;
+};
+
+export const AVISO_DE_SUGESTOES_CORTADAS = "Há mais sugestões do que as mostradas: filtre o período ou a conta.";
 
 /**
- * As sugestões de par para as linhas sem conciliação (H8): valor exato e dia perto. Os grupos (N para 1, D129): os pagamentos do
- * mesmo dia que somam a linha; os valores a receber da mesma data prevista que somam a linha (todos do dia; da mesma maquininha e
- * forma; e da mesma bandeira). Só os itens sem conciliação. Uma função pura, a mesma no servidor e nos testes.
+ * As sugestões de par para as linhas sem conciliação (H8): valor exato (o mesmo valor é também o mesmo sinal: a saída com o que
+ * saiu, a entrada com o que entrou) e dia perto. Os grupos (N para 1, D129): os pagamentos do mesmo dia que somam a linha; os
+ * valores a receber da mesma data prevista que somam a linha (todos do dia; da mesma maquininha e forma; e da mesma bandeira). Só
+ * os itens sem conciliação. Até 5 por linha (as melhores) e 2.000 ao todo (D142); "confirmável" conta TODAS, também as que ficaram
+ * de fora, para nunca confirmar de uma vez um par ambíguo. Uma função pura, a mesma no servidor e nos testes.
  */
-export function sugerirPares(d: ParaSugerir): SugestaoDePar[] {
+export function sugerirPares(d: ParaSugerir): SugestoesDePar {
   const L = LIMITES_DA_CONCILIACAO;
   const livres = d.linhas.filter((l) => l.conciliacaoId === null);
   const pagamentos = d.pagamentos.filter((p) => p.conciliacaoId === null);
@@ -208,16 +241,23 @@ export function sugerirPares(d: ParaSugerir): SugestaoDePar[] {
     dataPrevista: string;
     liquidoCentavos: number;
   })[];
+  const aportes = (d.aportes ?? []).filter((a) => a.conciliacaoId === null);
 
-  // Os candidatos por valor: um item sozinho, ou um grupo (a soma).
-  type Candidato = { tipo: TipoDeConciliacao; baixaIds: number[]; recebivelIds: number[]; parLinhaId: number | null; dias: string[]; valor: number; folga: number };
+  // Os candidatos: um item sozinho, ou um grupo (a soma), cada um com UM dia; o índice é por valor e por dia.
+  type Candidato = { tipo: TipoDeConciliacao; baixaIds: number[]; recebivelIds: number[]; aporteIds: number[]; parLinhaId: number | null; dia: string; valor: number; folga: number };
   const candidatos: Candidato[] = [];
-  for (const p of pagamentos) candidatos.push({ tipo: "baixa", baixaIds: [p.baixaId], recebivelIds: [], parLinhaId: null, dias: [p.dia], valor: p.valorCentavos, folga: L.diasUteisDaSugestao });
-  const pagamentosPorDia = porValor(pagamentos, (p) => emDias(p.dia));
+  const novo = (c: Partial<Candidato> & Pick<Candidato, "tipo" | "dia" | "valor" | "folga">) => candidatos.push({ baixaIds: [], recebivelIds: [], aporteIds: [], parLinhaId: null, ...c });
+  for (const p of pagamentos) novo({ tipo: "baixa", baixaIds: [p.baixaId], dia: p.dia, valor: p.valorCentavos, folga: L.diasUteisDaSugestao });
+  const pagamentosPorDia = new Map<string, typeof pagamentos>();
+  for (const p of pagamentos) {
+    const g = pagamentosPorDia.get(p.dia);
+    if (g) g.push(p);
+    else pagamentosPorDia.set(p.dia, [p]);
+  }
   for (const grupo of pagamentosPorDia.values())
     if (grupo.length >= 2 && grupo.length <= L.itensMaximo)
-      candidatos.push({ tipo: "baixa", baixaIds: grupo.map((p) => p.baixaId), recebivelIds: [], parLinhaId: null, dias: [grupo[0]!.dia], valor: grupo.reduce((a, p) => a + p.valorCentavos, 0), folga: L.diasUteisDaSugestao });
-  for (const r of recebiveis) candidatos.push({ tipo: "recebivel", baixaIds: [], recebivelIds: [r.recebivelId], parLinhaId: null, dias: [r.dataPrevista], valor: r.liquidoCentavos, folga: L.diasUteisDoCartao });
+      novo({ tipo: "baixa", baixaIds: grupo.map((p) => p.baixaId), dia: grupo[0]!.dia, valor: grupo.reduce((a, p) => a + p.valorCentavos, 0), folga: L.diasUteisDaSugestao });
+  for (const r of recebiveis) novo({ tipo: "recebivel", recebivelIds: [r.recebivelId], dia: r.dataPrevista, valor: r.liquidoCentavos, folga: L.diasUteisDoCartao });
   const grupos = new Map<string, typeof recebiveis>();
   for (const r of recebiveis) {
     for (const chave of [`${r.dataPrevista}`, `${r.dataPrevista}|${r.maquininha}|${r.forma}`, `${r.dataPrevista}|${r.maquininha}|${r.forma}|${r.bandeira ?? ""}`]) {
@@ -233,39 +273,71 @@ export function sugerirPares(d: ParaSugerir): SugestaoDePar[] {
     const assinatura = ids.join(",");
     if (vistos.has(assinatura)) continue;
     vistos.add(assinatura);
-    candidatos.push({ tipo: "recebivel", baixaIds: [], recebivelIds: ids, parLinhaId: null, dias: [g[0]!.dataPrevista], valor: g.reduce((a, r) => a + r.liquidoCentavos, 0), folga: L.diasUteisDoCartao });
+    novo({ tipo: "recebivel", recebivelIds: ids, dia: g[0]!.dataPrevista, valor: g.reduce((a, r) => a + r.liquidoCentavos, 0), folga: L.diasUteisDoCartao });
   }
+  for (const a of aportes) novo({ tipo: "aporte_socio", aporteIds: [a.socioMovimentoId], dia: a.dia, valor: a.valorCentavos, folga: L.diasUteisDaSugestao });
   // A outra ponta da transferência: o valor com o sinal trocado (a saída de uma conta é a entrada da outra).
-  for (const o of d.outrasLinhas) candidatos.push({ tipo: "transferencia", baixaIds: [], recebivelIds: [], parLinhaId: o.id, dias: [o.dia], valor: -o.valorCentavos, folga: L.diasUteisDaSugestao });
+  for (const o of d.outrasLinhas) novo({ tipo: "transferencia", parLinhaId: o.id, dia: o.dia, valor: -o.valorCentavos, folga: L.diasUteisDaSugestao });
 
-  const indice = porValor(candidatos, (c) => c.valor);
-  const sugestoes: SugestaoDePar[] = [];
+  const indice = new Map<number, Map<number, number[]>>();
+  candidatos.forEach((c, i) => {
+    const porDia = indice.get(c.valor) ?? new Map<number, number[]>();
+    indice.set(c.valor, porDia);
+    const dia = emDias(c.dia);
+    const lista = porDia.get(dia);
+    if (lista) lista.push(i);
+    else porDia.set(dia, [i]);
+  });
+  // Todas as que servem, por linha (o índice e a distância), e quantas vezes cada item aparece.
+  const chavesDe = (c: Candidato) => [...c.baixaIds.map((i) => `b${i}`), ...c.recebivelIds.map((i) => `r${i}`), ...c.aporteIds.map((i) => `a${i}`), ...(c.parLinhaId ? [`l${c.parLinhaId}`] : [])];
+  const usosPorChave = new Map<string, number>();
+  const porLinha: { l: (typeof livres)[number]; achados: { i: number; distancia: number; exata: boolean }[] }[] = [];
   for (const l of livres) {
-    for (const c of indice.get(l.valorCentavos) ?? []) {
-      const distancia = Math.max(...c.dias.map((dia) => diasUteisEntre(l.dia, dia)));
-      if (distancia > c.folga) continue;
-      sugestoes.push({
+    const porDia = indice.get(l.valorCentavos);
+    if (!porDia) continue;
+    const achados: { i: number; distancia: number; exata: boolean }[] = [];
+    const diaDaLinha = emDias(l.dia);
+    // 3 dias úteis cabem em 7 corridos (o fim de semana no meio).
+    for (let k = -7; k <= 7; k++)
+      for (const i of porDia.get(diaDaLinha + k) ?? []) {
+        const c = candidatos[i]!;
+        const distancia = diasUteisEntre(l.dia, c.dia);
+        if (distancia > c.folga) continue;
+        achados.push({ i, distancia, exata: c.dia === l.dia });
+        for (const ch of chavesDe(c)) usosPorChave.set(ch, (usosPorChave.get(ch) ?? 0) + 1);
+      }
+    if (achados.length) porLinha.push({ l, achados });
+  }
+  let total = 0;
+  const escolhidas: SugestaoDePar[] = [];
+  for (const { l, achados } of porLinha) {
+    total += achados.length;
+    const unica = achados.length === 1;
+    achados.sort((a, b) => Number(b.exata) - Number(a.exata) || a.distancia - b.distancia || chavesDe(candidatos[a.i]!).length - chavesDe(candidatos[b.i]!).length || a.i - b.i);
+    for (const a of achados.slice(0, L.sugestoesPorLinha)) {
+      const c = candidatos[a.i]!;
+      escolhidas.push({
         linhaId: l.id,
         tipo: c.tipo,
         baixaIds: c.baixaIds,
         recebivelIds: c.recebivelIds,
+        aporteIds: c.aporteIds,
         parLinhaId: c.parLinhaId,
         valorSistemaCentavos: c.valor,
-        distanciaDiasUteis: distancia,
-        exata: c.dias.every((dia) => dia === l.dia),
-        confirmavel: false,
+        distanciaDiasUteis: a.distancia,
+        exata: a.exata,
+        // Exata, a única da linha, e cada item (ou a outra ponta) só nesta sugestão (contando todas, também as cortadas).
+        confirmavel: a.exata && unica && chavesDe(c).every((k) => usosPorChave.get(k) === 1),
       });
     }
   }
-  // Confirmável: exata, a única sugestão da linha, e cada item (ou a outra ponta) só nesta sugestão.
-  const usos = new Map<string, number>();
-  const chavesDe = (s: SugestaoDePar) => [...s.baixaIds.map((i) => `b${i}`), ...s.recebivelIds.map((i) => `r${i}`), ...(s.parLinhaId ? [`l${s.parLinhaId}`] : [])];
-  for (const s of sugestoes) for (const k of chavesDe(s)) usos.set(k, (usos.get(k) ?? 0) + 1);
-  const porLinha = new Map<number, number>();
-  for (const s of sugestoes) porLinha.set(s.linhaId, (porLinha.get(s.linhaId) ?? 0) + 1);
-  for (const s of sugestoes) s.confirmavel = s.exata && porLinha.get(s.linhaId) === 1 && chavesDe(s).every((k) => usos.get(k) === 1);
-  // As exatas primeiro; depois a mais perto; depois o menor grupo.
-  return sugestoes.sort(
-    (a, b) => a.linhaId - b.linhaId || Number(b.exata) - Number(a.exata) || a.distanciaDiasUteis - b.distanciaDiasUteis || a.baixaIds.length + a.recebivelIds.length - (b.baixaIds.length + b.recebivelIds.length),
-  );
+  const ordem = (a: SugestaoDePar, b: SugestaoDePar) =>
+    a.linhaId - b.linhaId || Number(b.exata) - Number(a.exata) || a.distanciaDiasUteis - b.distanciaDiasUteis || a.baixaIds.length + a.recebivelIds.length - (b.baixaIds.length + b.recebivelIds.length);
+  // O teto: ficam as confirmáveis, depois as exatas, depois as mais perto.
+  const cortadas = escolhidas.length > L.sugestoesMaximo || total > escolhidas.length;
+  const ficam =
+    escolhidas.length > L.sugestoesMaximo
+      ? [...escolhidas].sort((a, b) => Number(b.confirmavel) - Number(a.confirmavel) || Number(b.exata) - Number(a.exata) || a.distanciaDiasUteis - b.distanciaDiasUteis || a.linhaId - b.linhaId).slice(0, L.sugestoesMaximo)
+      : escolhidas;
+  return { sugestoes: ficam.sort(ordem), total, cortadas };
 }

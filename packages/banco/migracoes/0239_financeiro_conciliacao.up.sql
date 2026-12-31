@@ -7,7 +7,12 @@
 --   - `deposito_cofre`: uma entrada que é o dinheiro do cofre da loja depositado no banco (H10; o sistema ainda não registra o
 --     depósito antes do extrato, então a própria conciliação é o registro, hipótese D130);
 --   - `transferencia`: a saída de uma conta e a entrada em outra conta da loja (o repasse do Mercado Pago para o banco, uma
---     transferência entre os bancos), as duas linhas de extrato, hipótese D131.
+--     transferência entre os bancos), as duas linhas de extrato, hipótese D131;
+--   - `aporte_socio`: uma entrada e o aporte de um sócio (0220) que entrou NESTA conta (revisão do PR 802; só os sócios e o
+--     programador conciliam e veem, como o movimento dos sócios, resposta R6).
+-- O extrato e o sistema têm sempre o MESMO sinal (revisão do PR 802, B1): a saída com o pagamento, a entrada com o valor a
+-- receber (a devolução, um valor a receber negativo, com a saída), o aporte e o depósito do cofre. O depósito do cofre pede
+-- observação (D130 ajustada).
 -- A pessoa confirma cada par (a sugestão é da gestão, H8; nada se concilia sozinho). Desfazer é um registro novo, com motivo:
 -- nada se apaga (H21, RC-17).
 --
@@ -26,7 +31,7 @@ SET LOCAL lock_timeout = '5s';
 CREATE TABLE fin_conciliacao (
   id                      bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   unidade_id              integer NOT NULL REFERENCES unidade (id),
-  tipo                    text NOT NULL CHECK (tipo IN ('baixa', 'recebivel', 'deposito_cofre', 'transferencia')),
+  tipo                    text NOT NULL CHECK (tipo IN ('baixa', 'recebivel', 'deposito_cofre', 'transferencia', 'aporte_socio')),
   -- Quantos pagamentos ou valores a receber entram nela (o banco confere a cada comando e no fim).
   itens                   integer NOT NULL CHECK (itens BETWEEN 0 AND 500),
   -- O valor da linha do extrato (negativo = saída) e o que o sistema diz para ela, no mesmo sinal: o pagamento, com o sinal de
@@ -41,7 +46,11 @@ CREATE TABLE fin_conciliacao (
   origem                  text NOT NULL CHECK (origem IN ('uma', 'exatos')),
   por                     integer NOT NULL REFERENCES usuario (id),
   em                      timestamptz NOT NULL DEFAULT clock_timestamp(),
-  CONSTRAINT fin_conciliacao_itens CHECK ((tipo IN ('baixa', 'recebivel')) = (itens >= 1)),
+  CONSTRAINT fin_conciliacao_itens CHECK ((tipo IN ('baixa', 'recebivel', 'aporte_socio')) = (itens >= 1)),
+  -- O mesmo sinal: a saída da conta só casa com o que saiu; a entrada, com o que entrou (revisão do PR 802, B1).
+  CONSTRAINT fin_conciliacao_mesmo_sinal CHECK (sign(valor_extrato_centavos) = sign(valor_sistema_centavos)),
+  -- O depósito do cofre não tem nada do sistema para comparar: a pessoa diz o que foi (revisão do PR 802, D130).
+  CONSTRAINT fin_conciliacao_deposito_explica CHECK (tipo <> 'deposito_cofre' OR observacao IS NOT NULL),
   CONSTRAINT fin_conciliacao_explica CHECK (diferenca_centavos = 0 OR observacao IS NOT NULL),
   CONSTRAINT fin_conciliacao_sem_diferenca CHECK (tipo IN ('baixa', 'recebivel') OR diferenca_centavos = 0),
   CONSTRAINT fin_conciliacao_exatos CHECK (origem <> 'exatos' OR diferenca_centavos = 0)
@@ -65,21 +74,23 @@ CREATE TABLE fin_conciliacao_linha (
 CREATE TRIGGER fin_conciliacao_linha_imutavel BEFORE UPDATE OR DELETE ON fin_conciliacao_linha FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER fin_conciliacao_linha_sem_truncate BEFORE TRUNCATE ON fin_conciliacao_linha FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
--- Os pagamentos (baixas) ou os valores a receber da conciliação. O valor (no sinal do extrato), a versão do previsto usada e a
+-- Os pagamentos (baixas), os valores a receber ou os aportes dos sócios da conciliação. O valor (no sinal do extrato), a versão do previsto usada e a
 -- geração são do banco.
 CREATE TABLE fin_conciliacao_item (
   id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   conciliacao_id   bigint NOT NULL REFERENCES fin_conciliacao (id),
   baixa_id         bigint REFERENCES fin_conta_pagar_baixa (id),
   recebivel_id     bigint REFERENCES fin_recebivel (id),
+  socio_movimento_id integer REFERENCES fin_socio_movimento (id),
   previsto_versao  integer,
   valor_centavos   bigint NOT NULL DEFAULT 0 CHECK (abs(valor_centavos) <= 100000000000),
   geracao          integer NOT NULL DEFAULT 0 CHECK (geracao >= 0),
   FOREIGN KEY (recebivel_id, previsto_versao) REFERENCES fin_recebivel_previsto (recebivel_id, versao),
-  CONSTRAINT fin_conciliacao_item_um CHECK ((baixa_id IS NULL) <> (recebivel_id IS NULL)),
+  CONSTRAINT fin_conciliacao_item_um CHECK (num_nonnulls(baixa_id, recebivel_id, socio_movimento_id) = 1),
   CONSTRAINT fin_conciliacao_item_previsto CHECK ((recebivel_id IS NULL) = (previsto_versao IS NULL)),
   CONSTRAINT fin_conciliacao_item_baixa_uma UNIQUE (baixa_id, geracao),
-  CONSTRAINT fin_conciliacao_item_recebivel_uma UNIQUE (recebivel_id, geracao)
+  CONSTRAINT fin_conciliacao_item_recebivel_uma UNIQUE (recebivel_id, geracao),
+  CONSTRAINT fin_conciliacao_item_aporte_uma UNIQUE (socio_movimento_id, geracao)
 );
 CREATE INDEX fin_conciliacao_item_conciliacao ON fin_conciliacao_item (conciliacao_id);
 CREATE TRIGGER fin_conciliacao_item_imutavel BEFORE UPDATE OR DELETE ON fin_conciliacao_item FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
@@ -152,6 +163,7 @@ DECLARE
   b record;
   r public.fin_recebivel;
   p public.fin_recebivel_previsto;
+  m public.fin_socio_movimento;
 BEGIN
   SELECT * INTO c FROM public.fin_conciliacao WHERE id = NEW.conciliacao_id AND xmin = pg_current_xact_id()::xid;
   IF c.id IS NULL THEN
@@ -177,7 +189,7 @@ BEGIN
     NEW.previsto_versao := NULL;
     NEW.valor_centavos := -b.total;
     NEW.geracao := (SELECT count(*) FROM public.fin_conciliacao_item x WHERE x.baixa_id = NEW.baixa_id);
-  ELSE
+  ELSIF NEW.recebivel_id IS NOT NULL THEN
     IF c.tipo <> 'recebivel' THEN
       RAISE EXCEPTION 'O valor a receber só entra numa conciliação de valores a receber.' USING ERRCODE = 'check_violation';
     END IF;
@@ -193,6 +205,29 @@ BEGIN
     NEW.previsto_versao := p.versao;
     NEW.valor_centavos := coalesce(p.liquido_centavos, r.bruto_centavos);
     NEW.geracao := (SELECT count(*) FROM public.fin_conciliacao_item x WHERE x.recebivel_id = NEW.recebivel_id);
+  ELSE
+    -- O aporte do sócio: só os sócios e o programador (a mesma lista de quem vê o movimento dos sócios, 0220); o aporte da loja,
+    -- que entrou numa conta do financeiro, não estornado (o estorno dele pega a mesma trava do extrato da loja).
+    IF c.tipo <> 'aporte_socio' THEN
+      RAISE EXCEPTION 'O aporte do sócio só entra numa conciliação de aporte.' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NOT public.fin_pode_ver_socios(c.por, c.unidade_id) THEN
+      RAISE EXCEPTION 'Só os sócios conciliam o aporte do sócio.' USING ERRCODE = 'check_violation';
+    END IF;
+    SELECT * INTO m FROM public.fin_socio_movimento WHERE id = NEW.socio_movimento_id;
+    IF m.id IS NULL OR m.unidade_id <> c.unidade_id OR m.tipo <> 'aporte' OR m.conta_financeira_id IS NULL THEN
+      RAISE EXCEPTION 'Aporte do sócio não encontrado (só o aporte que entrou numa conta do financeiro).' USING ERRCODE = 'check_violation';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.fin_socio_movimento_estorno e WHERE e.movimento_id = NEW.socio_movimento_id) THEN
+      RAISE EXCEPTION 'O aporte foi estornado: não se concilia.' USING ERRCODE = 'check_violation';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.fin_conciliacao_item x WHERE x.socio_movimento_id = NEW.socio_movimento_id
+               AND NOT EXISTS (SELECT 1 FROM public.fin_conciliacao_desfeita d WHERE d.conciliacao_id = x.conciliacao_id)) THEN
+      RAISE EXCEPTION 'O aporte já está conciliado: desfaça a conciliação dele antes.' USING ERRCODE = 'check_violation';
+    END IF;
+    NEW.previsto_versao := NULL;
+    NEW.valor_centavos := m.valor_centavos;
+    NEW.geracao := (SELECT count(*) FROM public.fin_conciliacao_item x WHERE x.socio_movimento_id = NEW.socio_movimento_id);
   END IF;
   RETURN NEW;
 END $$;
@@ -238,6 +273,10 @@ BEGIN
                                     WHERE i.conciliacao_id = NEW.id AND b.conta_financeira_id <> l.conta_id) THEN
     RAISE EXCEPTION 'O pagamento saiu de outra conta: concilie com o extrato da conta de onde ele saiu.' USING ERRCODE = 'check_violation';
   END IF;
+  IF NEW.tipo = 'aporte_socio' AND EXISTS (SELECT 1 FROM public.fin_conciliacao_item i JOIN public.fin_socio_movimento m ON m.id = i.socio_movimento_id
+                                           WHERE i.conciliacao_id = NEW.id AND m.conta_financeira_id <> l.conta_id) THEN
+    RAISE EXCEPTION 'O aporte entrou em outra conta: concilie com o extrato da conta onde ele entrou.' USING ERRCODE = 'check_violation';
+  END IF;
   IF NEW.tipo = 'deposito_cofre' AND l.valor_centavos < 0 THEN
     RAISE EXCEPTION 'O depósito do cofre é uma entrada na conta.' USING ERRCODE = 'check_violation';
   END IF;
@@ -257,13 +296,17 @@ CREATE CONSTRAINT TRIGGER fin_conciliacao_confere AFTER INSERT ON fin_conciliaca
 CREATE FUNCTION fin_conciliacao_desfeita_regra() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   loja integer;
+  tipo_dela text;
 BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'A conciliação só se desfaz em READ COMMITTED.' USING ERRCODE = 'check_violation';
   END IF;
-  SELECT unidade_id INTO loja FROM public.fin_conciliacao WHERE id = NEW.conciliacao_id;
+  SELECT unidade_id, tipo INTO loja, tipo_dela FROM public.fin_conciliacao WHERE id = NEW.conciliacao_id;
   IF loja IS NULL THEN
     RAISE EXCEPTION 'Conciliação não encontrada.' USING ERRCODE = 'check_violation';
+  END IF;
+  IF tipo_dela = 'aporte_socio' AND NOT public.fin_pode_ver_socios(NEW.por, loja) THEN
+    RAISE EXCEPTION 'Só os sócios desfazem a conciliação do aporte do sócio.' USING ERRCODE = 'check_violation';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('fin_extrato:' || loja));
   NEW.em := clock_timestamp();
@@ -311,3 +354,25 @@ BEGIN
   RETURN NEW;
 END $$;
 CREATE TRIGGER fin_conta_pagar_baixa_estorno_conciliada BEFORE INSERT ON fin_conta_pagar_baixa_estorno FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_baixa_estorno_conciliada();
+
+-- O estorno do aporte do sócio (0220) conciliado com o extrato: recusado (desfaça a conciliação antes). Sob a MESMA trava do
+-- extrato da loja que a conciliação pega: um entra depois do outro e o segundo vê o primeiro (revisão do PR 802). Só READ
+-- COMMITTED.
+CREATE FUNCTION fin_socio_movimento_estorno_conciliado() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  loja integer;
+BEGIN
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'O movimento dos sócios só se estorna em READ COMMITTED.' USING ERRCODE = 'check_violation';
+  END IF;
+  SELECT unidade_id INTO loja FROM public.fin_socio_movimento WHERE id = NEW.movimento_id;
+  IF loja IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtext('fin_extrato:' || loja));
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.fin_conciliacao_item i WHERE i.socio_movimento_id = NEW.movimento_id
+             AND NOT EXISTS (SELECT 1 FROM public.fin_conciliacao_desfeita d WHERE d.conciliacao_id = i.conciliacao_id)) THEN
+    RAISE EXCEPTION 'O aporte está conciliado com o extrato: desfaça a conciliação antes de estornar.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER fin_socio_movimento_estorno_conciliado BEFORE INSERT ON fin_socio_movimento_estorno FOR EACH ROW EXECUTE FUNCTION fin_socio_movimento_estorno_conciliado();

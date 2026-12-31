@@ -1,8 +1,8 @@
 -- Reverte a 0239 (só em desenvolvimento): tira a conciliação, com as regras dela, e devolve exatamente as regras de antes do
--- estorno da importação (0232) e do estorno do pagamento (0202). Com alguma conciliação gravada (mesmo desfeita), a reversão é
--- RECUSADA: apagaria o histórico do financeiro (RC-17). As tabelas ficam travadas ANTES de conferir: uma conciliação gravada ao
--- mesmo tempo faz a volta esperar e ser recusada, em vez de não ser vista e ser apagada. Desiste em 5 segundos em vez de esperar
--- (e segurar a loja) para sempre.
+-- estorno da importação (0232), do estorno do pagamento (0202) e do estorno do aporte do sócio (0220). Com alguma conciliação
+-- gravada (mesmo desfeita), a reversão é RECUSADA: apagaria o histórico do financeiro (RC-17). As tabelas ficam travadas ANTES
+-- de conferir: uma conciliação gravada ao mesmo tempo faz a volta esperar e ser recusada, em vez de não ser vista e ser apagada.
+-- Desiste em 5 segundos em vez de esperar (e segurar a loja) para sempre.
 SET LOCAL lock_timeout = '5s';
 LOCK TABLE fin_conciliacao, fin_conciliacao_linha, fin_conciliacao_item, fin_conciliacao_desfeita IN ACCESS EXCLUSIVE MODE;
 DO $$
@@ -13,6 +13,8 @@ BEGIN
   END IF;
 END $$;
 
+DROP TRIGGER fin_socio_movimento_estorno_conciliado ON fin_socio_movimento_estorno;
+DROP FUNCTION fin_socio_movimento_estorno_conciliado();
 DROP TRIGGER fin_conta_pagar_baixa_estorno_conciliada ON fin_conta_pagar_baixa_estorno;
 DROP FUNCTION fin_conta_pagar_baixa_estorno_conciliada();
 
