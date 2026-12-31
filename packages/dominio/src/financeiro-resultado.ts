@@ -14,7 +14,9 @@
  * - Custo das vendas (só competência, H15): o custo gravado na baixa por ficha técnica de cada pedido (`estoque_movimento`
  *   consumo e a volta no cancelamento) e as perdas do estoque, em linha própria.
  * - Despesas: as contas a pagar pelo plano de contas (PRs 2 a 6), com o rateio da despesa fixa (PR 7) ou "comum"; os pagamentos
- *   (baixas, PR 4) no caixa; juros, multa e desconto do pagamento; o motoboy (PR 8) no delivery.
+ *   (baixas, PR 4) no caixa, com o pagamento pelo sócio (o aporte que pagou a conta, gravado na conta pelo PR 6b; D118 e D152);
+ *   juros, multa e desconto do pagamento; o motoboy (PR 8) no delivery. A fatura do cartão (PR 6b) não soma: as compras dela já
+ *   entraram (só os juros, a multa e o desconto do pagamento dela).
  * - Pró-labore (PR 9), abaixo do resultado da operação (H19); aportes e retiradas ficam FORA. Só quem tem `financeiro.socios`
  *   vê o sócio de cada pró-labore e abre a origem dele (R6).
  * - Sorveteria (E21, decisão 0046): à parte, fora de todos os números da casa.

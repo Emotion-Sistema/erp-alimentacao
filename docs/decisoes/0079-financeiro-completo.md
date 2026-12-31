@@ -453,7 +453,8 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   vira conta (D105).
 - **D42. "Já pago" na entrada (H11, R9) fica para o PR 6b:** a forma (Pix, cartão da empresa com a fatura, débito, cofre ou o
   dinheiro do sócio investidor como aporte, que depende do PR 9) precisa da escolha da conta de onde saiu o dinheiro e da
-  aprovação; até lá, o financeiro registra o pagamento na conta.
+  aprovação; até lá, o financeiro registra o pagamento na conta. **Feito no PR 6b** (adendo abaixo, D147 a D150): três formas, e a
+  conta nasce paga sem aprovação.
 - **D43. A conta da compra nasce "a aprovar"** e "quem lançou" é quem deu a entrada: se for um sócio, ele não aprova a própria
   compra (D14); outro sócio ou o programador aprova.
 - **D44. A loja da conta** é a primeira unidade: o estoque é de uma loja só (como os avisos do estoque).
@@ -505,6 +506,117 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - `packages/banco/testes/migracao-0212.teste.ts`: ida e volta; o vencimento só junto da entrada; a conta da compra nasce com a
   entrada; uma por entrada; o acerto só de um movimento daquela entrada, um por movimento; quem grava o quê; nada muda nem se
   apaga; a volta recusada com dados.
+
+## Adendo do PR 6b (31/12/2026): o "já pago" na entrada, o pagamento pelo sócio e a fatura do cartão (H11, H12; D42, D58)
+### Decisão
+- **Resposta do responsável (31/12/2026):** a empresa tem **um cartão de crédito em cada banco** (Itaú, Mercado Pago e Unicred:
+  responde a P3 do plano), e o sócio põe dinheiro normalmente para o fluxo de caixa e para pagar gastos.
+- Migração **0243** (conferida livre na main, nos PRs abertos, nos branches e nos worktrees; o PR 14 usa a 0239).
+- **"Já pago" na entrada de mercadoria (D42):** quem dá a entrada (o gerente, que não vê o financeiro: H12) pode marcar "Já pago"
+  e escolher uma de três formas: **débito ou Pix de uma conta do banco**, **um cartão de crédito da empresa** ou **o dinheiro de
+  um sócio** (`estoque_entrada_pago`, gravado junto da entrada; o banco confere a conta do banco ativa, o cartão ativo com os dias
+  da fatura e o sócio da loja). As escolhas vêm de `GET /api/estoque/entradas/pago` (`custos.ver`: só o número e o nome das contas,
+  dos cartões e dos sócios, sem saldo).
+- **A conta da compra nasce paga:** o worker grava o pagamento NA MESMA transação em que a conta da compra nasce (PR 6), pela
+  função `fin_compra_pagar_na_entrada` (SECURITY DEFINER; o worker não ganhou escrita em tabela nenhuma): a baixa do débito, do Pix
+  ou do cartão, ou o aporte do sócio. Ninguém vê a conta em aberto; quatro workers ao mesmo tempo dão uma conta e um pagamento.
+- **O pagamento pelo sócio na própria conta (D58 fechada):** todo aporte que paga uma conta (pela tela do PR 9b ou pela entrada)
+  grava uma baixa por parcela da versão que vale, sem conta do financeiro (`fin_conta_pagar_baixa.socio_movimento_id`). A conta
+  aparece **paga** ("Paga pelo sócio Fulano em dd/mm/aaaa (aporte do sócio)"). O pagamento pelo sócio não se estorna sozinho: um
+  sócio estorna o aporte em Movimento dos sócios e o pagamento sai junto (com o motivo do estorno). Os aportes de antes da 0243
+  ganharam o pagamento na ida da migração.
+- **A fatura do cartão (D25, R9):** todo pagamento registrado num cartão de crédito da empresa (a conta fica paga no dia) e toda
+  retirada ou pró-labore de sócio no cartão entram na fatura daquele cartão (`fin_cartao_fatura` e os itens), pelos dias de
+  fechamento e de vencimento cadastrados no cartão (cadastro manual; nenhuma data inventada). Quando a fatura fecha, o worker
+  (fila `financeiro-faturas-do-cartao`, de hora em hora e ao subir) cria UMA conta a pagar de origem **"fatura"** com o total, a
+  aprovar, com a aprovação e o pagamento de sempre. Pagar a fatura não paga de novo as compras dela. Aviso ao financeiro e aos
+  sócios: "As compras dela já estão pagas no cartão: confira com a fatura do banco e pague só esta conta."
+- **Corrida:** a ordem de trava que já existe: a conta primeiro (o pagamento, o aporte e o estorno), depois o cartão (uma trava
+  por cartão para pôr na fatura e para fechá-la). Duas pessoas não pagam a mesma compra duas vezes (cartão, banco e aporte ao mesmo
+  tempo: só um entra, 15 rodadas sem impasse no teste).
+- **Permissões:** nenhuma ação nova. O gerente (não sócio) informa o "já pago" e não vê a conta, a lista nem as faturas (H12). As
+  faturas: `GET /api/financeiro/faturas-do-cartao` (`financeiro.ver`) e a gaveta da conta a pagar da fatura (com o que entrou
+  nela). A fatura, os itens e o fechamento ninguém grava direto: só os gatilhos e as funções da 0243. O worker executa só
+  `fin_cartao_fatura_fechar` e `fin_compra_pagar_na_entrada` (FUNCOES_DO_WORKER) e não lê os itens da fatura.
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+Os números até a D146 já estão usados (na main e no PR 14, a conciliação, aberto ao mesmo tempo): este adendo segue da D147.
+- **D147. A compra paga na entrada nasce paga SEM aprovação:** o dinheiro já saiu (a aprovação autoriza um pagamento; aqui não há
+  o que autorizar). O pagamento fica registrado por quem deu a entrada, no dia da entrada (no fuso da loja), e a conta vence nesse
+  dia. O banco só aceita esse pagamento sem aprovação quando ele é exatamente o informado, na conta que nasceu agora. O que passa
+  pela aprovação é a **fatura** do cartão (o dinheiro que ainda vai sair).
+- **D148. As três formas do "já pago"** são as da tarefa: débito ou Pix de uma conta do banco, cartão de crédito da empresa e
+  dinheiro de um sócio. O cofre fica de fora (a H11 o citava): a compra paga com dinheiro do cofre é registrada pelo financeiro na
+  conta. O "já pago" pede o fornecedor e o valor de todas as linhas (o pagamento cobre a compra inteira) e não vai junto do "Vence
+  em".
+- **D149. O sócio informado na entrada:** o worker lança o aporte em nome de quem deu a entrada (é quem informou; fica com autor e
+  hora, RC-17), para o sócio escolhido na lista (o sócio investidor ou o sócio gerente). Os sócios e o programador recebem um aviso
+  ("Se não foi assim, estorne o aporte em Movimento dos sócios."); estornado, a conta volta a ficar em aberto e o financeiro paga.
+- **D150. O informado que não pôde ser registrado** (a conta ou o cartão desativados, o cartão sem os dias ou a pessoa que deixou
+  de ser sócia entre a entrada e a conta): a conta nasce a aprovar, sem pagamento, e o financeiro recebe um aviso: "registre nela o
+  pagamento como foi feito. Não pague o fornecedor de novo e não lance outra conta." Os avisos de demora e das 3 falhas da compra
+  já paga dizem que ela já foi paga (nunca "pagamento urgente").
+- **D151. O pagamento pelo sócio (D58 fechada):** uma baixa por parcela, sem juros, multa nem desconto, no dia do aporte e com o
+  autor dele; não pede aprovação (o dinheiro é do sócio); não se estorna sozinho (só com o aporte). A conta paga pelo sócio fica
+  "paga" (não mais "aguardando o registro"): sai de "a pagar" e entra em "pagas".
+- **D152. O resultado do mês (D118 ajustada):** o pagamento pelo sócio é lido da baixa (no caixa, no dia do aporte, na categoria da
+  conta), uma vez só; o aporte deixou de ser lido. A fatura do cartão **não soma**, nem na competência (a conta dela) nem no caixa
+  (o pagamento dela): as compras dela já entraram, cada uma na sua categoria, no dia em que foram pagas no cartão (D25). Os juros,
+  a multa e o desconto do pagamento da fatura entram (H20).
+- **D153. O dia de fechamento e o de vencimento:** as compras até a VÉSPERA do dia de fechamento entram na fatura; as do dia do
+  fechamento em diante, na seguinte. No mês sem o dia (31 em abril, 30 em fevereiro), o último dia do mês (como a D48). O
+  vencimento é o primeiro dia de vencimento depois do fechamento. A fatura fecha no dia do fechamento, no dia da loja (o worker, de
+  hora em hora).
+- **D154. O estorno no cartão:** o estorno de um pagamento no cartão (ou de uma retirada no cartão) entra como crédito na mesma
+  fatura, se ela ainda não fechou; senão, na fatura aberta do dia do estorno (como o banco faz). A fatura que fecha com total zero
+  ou negativo não vira conta (o crédito avisa o financeiro e não passa para a fatura seguinte).
+- **D155. O pagamento registrado com data antiga:** entra na fatura do dia dele; se ela já fechou, ou se nem existe e o vencimento
+  dela já passou, vai para a próxima fatura aberta (não nasce uma fatura já vencida).
+- **D156. O cartão sem os dois dias cadastrados não é usado** (o pagamento de uma conta, o "já pago" e a retirada do sócio): o
+  banco recusa com "cadastre os dois antes". Antes (PR 4) o cartão sem os dias pagava; agora todo pagamento no cartão vai para uma
+  fatura. Os pagamentos no cartão registrados antes da 0243 não entram em fatura (o financeiro ainda não está no ar).
+- **D157. A fatura do cartão se paga pelo banco ou pelo cofre**, nunca com um cartão.
+- **D158. A conta da fatura:** "quem lançou" é quem registrou o primeiro valor dela (pela D14, essa pessoa não aprova; outro sócio
+  ou o programador aprova); a categoria é a nova categoria fixa "Fatura do cartão de crédito" (grupo Financeiras), fora do
+  resultado; a competência é o mês do fechamento; a descrição, "Fatura do cartão X (fechou em dd/mm/aaaa)". O financeiro pode mudar
+  a conta da fatura (com motivo) para o valor da fatura do banco.
+- **D159. O aporte não entra no cartão de crédito** (só no banco ou no cofre): a decisão do coordenador no PR 9b, que estava só na
+  tela, agora também no banco.
+- **D160. A retirada e o pró-labore do sócio no cartão** entram na fatura; quem não tem `financeiro.socios` vê o item como
+  "Movimento de sócio", com o valor (o total da fatura precisa dele), sem o nome, a descrição nem quem registrou (R6).
+- **D161. A tela das faturas** (a lista das faturas abertas e fechadas de cada cartão) fica para um PR seguinte: este entrega a rota,
+  a fatura na gaveta da conta a pagar (com o que entrou nela), o aviso e, na gaveta de cada pagamento no cartão, em que fatura ele
+  entra. O campo "Já pago" na entrada de mercadoria entra neste PR.
+
+### Limites conhecidos
+- **A fatura do sistema soma só o que foi registrado no cartão.** A anuidade, o IOF e os juros do banco que não foram lançados não
+  estão nela: o aviso pede para conferir com a fatura do banco antes de pagar; o que faltar se lança como conta paga no cartão
+  antes do fechamento (entra na fatura e no resultado) ou, depois do fechamento, muda-se o valor da conta da fatura (com motivo;
+  essa diferença não entra no resultado do mês).
+- **A fatura que falha ao fechar** (um erro que não é passageiro) fica no registro do worker e é tentada de novo na volta seguinte,
+  sem o aviso das 3 falhas da compra (o fechamento só grava a conta e a marca; um erro aí é defeito, não dado).
+- **Até o código novo entrar no ar junto da migração**, o código antigo lê o resultado pelo aporte e pela baixa (contaria duas vezes
+  a conta paga pelo sócio): a 0243 e o código vão juntos na mesma implantação.
+- **Para o PR 14 (conciliação):** a baixa pelo sócio não tem conta do financeiro (`conta_financeira_id` nulo); a comparação
+  `b.conta_financeira_id <> l.conta_id` da 0239 deixa passar o nulo: usar `IS DISTINCT FROM`.
+
+### Evidência
+- `packages/banco/testes/migracao-0243.teste.ts` (7 testes): ida e volta sem dados com a volta exata (o retrato do banco); o aporte
+  que já tinha pago uma conta ganha o pagamento na ida (o estornado não) e a volta é recusada; os dias da fatura nas viradas do mês e
+  do ano; as regras por SQL direto como a gestão (o cartão sem os dias, a fatura do dia, o estorno como crédito na mesma fatura, sem
+  aprovação nada se paga, as colunas do pagamento pelo sócio e da entrada não são da gestão, o aporte fora do cartão, a retirada no
+  cartão na fatura, o pagamento pelo sócio que só sai com o aporte); o fechamento uma vez só e não antes do dia, a fatura não se paga
+  com cartão, ninguém grava a fatura direto nem chama as funções dela, o worker não lê os itens; o "já pago" só junto da entrada e
+  como o banco confere.
+- `packages/dominio/testes/financeiro-compras-pago.teste.ts` (9 testes, num banco só do arquivo, a gestão como `erp_app` e o worker
+  com o login dele): as três formas e as recusas; quatro workers e uma conta; o gerente informa e não vê (H12); o informado que não
+  pôde ser registrado; os textos dos avisos; a fatura que fecha no dia do fechamento no fuso da loja (não antes; três workers, uma
+  conta); pagar a fatura não paga de novo as compras e o resultado não a soma; a virada do dia (23:59:59,999 e 00:00 no fuso da loja)
+  e a do mês; a retirada no cartão; o sócio; a corrida (cartão, banco e aporte ao mesmo tempo, 15 rodadas).
+- Testes ajustados: `financeiro-socios.teste.ts` (a conta paga pelo sócio aparece paga), `financeiro-resultado.teste.ts` (a conta à
+  parte lê o pagamento pelo sócio pelo aporte e prova que entra uma vez só), `financeiro-contas-a-pagar-pagar.teste.ts` (o cartão
+  com os dias), `financeiro-contas.teste.ts` (a categoria fixa nova), `agendadas.teste.ts` (a fila nova) e `matriz-api.teste.ts`
+  (as 2 rotas novas).
 
 ## Adendo do PR 7 (30/12/2026): despesas fixas e rateio (H13 ajustada pela resposta R5; a exceção da H3)
 ### Decisão
@@ -717,7 +829,8 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - **D57. P2 (quem lança o movimento dos sócios):** os próprios sócios (e o programador), os mesmos que veem (R6).
 - **D58. O aporte que pagou uma conta a pagar não registra o pagamento da conta:** a conta continua em aberto em Contas a pagar
   (e não recebe outro pagamento) até o PR 6b, que registra o pagamento "pelo sócio" na própria conta, junto do "já pago" da
-  entrada de mercadoria (D42). Até lá, a pessoa vê a conta em aberto com o motivo na recusa do pagamento.
+  entrada de mercadoria (D42). Até lá, a pessoa vê a conta em aberto com o motivo na recusa do pagamento. **Fechada pelo PR 6b**
+  (D151): o aporte grava o pagamento pelo sócio na conta, e ela aparece paga.
 - **D59. A tela do movimento dos sócios fica para um PR 9b** (só os sócios abrem): este PR entrega o servidor e as rotas, na
   matriz de permissões.
 
@@ -1462,6 +1575,7 @@ segue da D111.
 - **D118. A conta paga com o dinheiro do sócio** (o aporte em vigor que pagou a conta, R9, D58): no caixa, sai no dia do aporte, na
   categoria da conta; o aporte em si fica fora (H19). Quem não tem `financeiro.socios` lê "paga com o dinheiro de um sócio", sem o
   nome. Quando o PR 6b gravar o pagamento "pelo sócio" na própria conta, o resultado passa a ler dali (para não contar duas vezes).
+  **Feito no PR 6b (D152):** o resultado lê só o pagamento pelo sócio (a baixa), no dia do aporte; o aporte deixou de ser lido.
 - **D119. As linhas dos sócios (corrigida pela revisão do PR 798, B2; R6 "Somente sócios" e decisão 0011):** o pró-labore fica
   comum, em linha própria abaixo do resultado da operação (H19), com os investimentos. **Só quem tem `financeiro.socios`** (os
   sócios e o programador) recebe essas linhas, o total delas, o **Resultado do mês** e o nome de cada sócio. Para os outros (o
