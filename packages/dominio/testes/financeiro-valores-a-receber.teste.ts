@@ -370,6 +370,10 @@ describe("a conta da taxa e o cadastro", () => {
     // O mesmo envio de novo (resposta perdida): o mesmo, sem gravar outra; com outros dados: 409 ja_gravado.
     expect((await cadastrarTaxa(app, socio, corpo)).id).toBe(t.id);
     expect(await erroDe(cadastrarTaxa(app, socio, { ...corpo, taxaMilesimos: 6000 }))).toMatchObject({ codigo: "conflito", dados: { codigo: "ja_gravado" } });
+    // Dois cadastros da mesma regra ao mesmo tempo (chaves diferentes): um entra, o outro é 409 ja_cadastrada (a trava da regra).
+    const juntos = await Promise.allSettled([0, 1, 2].map(() => cadastrarTaxa(app, socio, { ...corpo, chave: ch(), forma: "vale_alimentacao", bandeira: "VR" })));
+    expect(juntos.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    for (const x of juntos.filter((y) => y.status === "rejected")) expect((x as PromiseRejectedResult).reason).toMatchObject({ codigo: "conflito", dados: { codigo: "ja_cadastrada" } });
     // A mesma regra com outra chave: 409 ja_cadastrada (muda-se a que existe).
     expect(await erroDe(cadastrarTaxa(app, socio, { ...corpo, chave: ch() }))).toMatchObject({ codigo: "conflito", dados: { codigo: "ja_cadastrada", id: t.id } });
     // Mudar: com motivo e a versão vista; o mesmo conteúdo não grava; versão velha: 409 versao_mudou.

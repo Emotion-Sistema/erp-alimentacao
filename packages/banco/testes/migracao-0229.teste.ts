@@ -201,8 +201,16 @@ describe("migração 0229: as taxas do cartão e os valores a receber", () => {
       // Por coluna: sem o número nem a hora.
       await expect(x.query("INSERT INTO fin_taxa (id, unidade_id, maquininha, forma, criado_por) OVERRIDING SYSTEM VALUE VALUES (99999, $1, 'caixa', 'credito', $2)", [b.unidade, b.pessoa])).rejects.toThrow(/permission denied/);
       await expect(x.query("INSERT INTO fin_taxa_versao (taxa_id, versao, empresa, taxa_milesimos, prazo_dias, vigente_desde, motivo, chave, por, em) VALUES ($1, 2, 'F', 1, 1, '2020-01-01', 'Com hora', $2, $3, now())", [t, `m229-${randomUUID()}`, b.pessoa])).rejects.toThrow(/permission denied/);
-      // A gestão não grava valor a receber nem previsto; lê.
+      // A gestão não grava valor a receber nem previsto (cada tabela sozinha); lê.
       await expect(receber(x, fim)).rejects.toThrow(/permission denied/);
+      await expect(
+        x.query(
+          `INSERT INTO fin_recebivel (unidade_id, fato, fato_id, lancamento_id, maquininha, forma, bandeira, dia_da_venda, dia_do_fato, bruto_centavos)
+           SELECT unidade_id, fato, fato_id, lancamento_id, maquininha, forma, bandeira, dia_da_venda, dia_do_fato, bruto_centavos FROM fin_recebivel_fato WHERE fato_id = $1`,
+          [fim.pagamento],
+        ),
+      ).rejects.toThrow(/permission denied for table fin_recebivel$/);
+      await expect(x.query("INSERT INTO fin_recebivel_previsto (recebivel_id, versao) VALUES (1, 1)")).rejects.toThrow(/permission denied for table fin_recebivel_previsto/);
       expect((await x.query("SELECT count(*)::int AS n FROM fin_recebivel_fato WHERE fato_id = $1", [fim.pagamento])).rows[0]).toEqual({ n: 1 });
     });
 
@@ -283,6 +291,13 @@ describe("migração 0229: as taxas do cartão e os valores a receber", () => {
     expect(await doDia("Elo", "2025-12-31")).toEqual({ taxa_id: cx, versao: 1 });
     expect(await doDia("Visa", "2026-06-01")).toEqual({ taxa_id: cx, versao: 1 });
     expect(await doDia(null, "2019-12-31")).toBeNull();
+    // A da bandeira vale antes mesmo quando a de todas tem um "vale a partir de" mais recente.
+    const credito = await taxa(c, b, { maquininha: "caixa", forma: "credito", milesimos: 3000, prazo: 30, desde: "2025-01-01" });
+    const hiper = await taxa(c, b, { maquininha: "caixa", forma: "credito", bandeira: "Hipercard", milesimos: 3500, prazo: 30, desde: "2021-01-01" });
+    const doCredito = async (bandeira: string, d: string) => (await q<{ taxa_id: number; versao: number }>("SELECT * FROM fin_taxa_do_dia($1, 'caixa', 'credito', $2, $3)", [b.unidade, bandeira, d]))[0] ?? null;
+    expect(await doCredito("Hipercard", "2026-06-01")).toEqual({ taxa_id: hiper, versao: 1 });
+    expect(await doCredito("Visa", "2026-06-01")).toEqual({ taxa_id: credito, versao: 1 });
+    expect(await doCredito("Visa", "2024-12-31")).toBeNull();
     // Nada muda nem se apaga.
     for (const [tabela, coluna] of [["fin_taxa", "bandeira = 'Visa'"], ["fin_taxa_versao", "taxa_milesimos = 1"], ["fin_recebivel", "bruto_centavos = 1"], ["fin_recebivel_previsto", "taxa_centavos = 1"], ["fin_recebivel_inicio", "desde = now()"]] as const) {
       await expect(q(`DELETE FROM ${tabela}`), tabela).rejects.toThrow(/não pode ser alterado nem apagado/);
