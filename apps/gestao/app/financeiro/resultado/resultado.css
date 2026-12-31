@@ -33,8 +33,11 @@
 .res-apoio { align-items: start; }
 .res-apoio__texto { margin: 0; color: var(--cor-texto-suave); font-size: 0.875rem; line-height: 1.5; }
 
-@media (max-width: 760px) {
+@media (max-width: 40rem) {
   .res-valor { min-height: 48px; }
+  /* No celular, cada linha vira um cartão: só as frentes com valor e o total (o zero não diz nada e alonga a tela). */
+  .res-tabela .res-celula--zero { display: none; }
+  .res-tabela td, .res-tabela th { align-items: center; }
   .res-secao th { padding-top: var(--espaco-3); }
   .res-linha--socio th { padding-left: 0; }
 }

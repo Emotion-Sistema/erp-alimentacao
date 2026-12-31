@@ -114,7 +114,7 @@ export type LinhaDoResultadoDoMes = {
   chave: string;
   nome: string;
   secao: SecaoDoResultado;
-  /** O grupo do plano de contas onde a linha aparece (Pessoal, Ocupação...); as fixas de receita no grupo "Vendas". */
+  /** O grupo do plano de contas onde a linha aparece (Pessoal, Ocupação...); as fixas de receita no grupo Receitas. */
   grupo: string;
   porFrente: PorFrente;
   totalCentavos: number;

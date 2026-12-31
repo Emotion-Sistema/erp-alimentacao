@@ -204,7 +204,7 @@ function Pendencias({ dados }: { dados: Dados }) {
 function ValorQueAbre({ valor, registros, rotulo, aoAbrir, testid }: { valor: number; registros: number; rotulo: string; aoAbrir: () => void; testid?: string }) {
   if (registros === 0 && valor === 0)
     return (
-      <span className="res-valor res-valor--zero" data-testid={testid}>
+      <span className="res-valor res-valor--puro res-valor--zero" data-testid={testid}>
         {reais(0)}
       </span>
     );
@@ -247,10 +247,11 @@ function Linha({ linha: l, dados, abrir }: { linha: LinhaDoResultadoDoMes; dados
       <tr className="res-linha" data-linha={l.chave}>
         <th scope="row">
           <span className="res-linha__nome">{l.nome}</span>
-          {l.grupo !== l.nome && <span className="res-linha__grupo">{l.grupo}</span>}
+          {/* O grupo do plano de contas, quando não é o nome da seção nem o da linha. */}
+          {l.grupo !== l.nome && l.grupo !== NOME_DA_SECAO[l.secao] && <span className="res-linha__grupo">{l.grupo}</span>}
         </th>
         {FRENTES_DO_RESULTADO.map((f) => (
-          <td key={f} data-rotulo={NOME_DA_FRENTE_DO_RESULTADO[f]}>
+          <td key={f} data-rotulo={NOME_DA_FRENTE_DO_RESULTADO[f]} className={l.porFrente[f] === 0 ? "res-celula--zero" : undefined}>
             {celula(f, l.porFrente[f])}
           </td>
         ))}
@@ -265,7 +266,7 @@ function Linha({ linha: l, dados, abrir }: { linha: LinhaDoResultadoDoMes; dados
               <span className="res-linha__nome">{p.socio}</span>
             </th>
             {FRENTES_DO_RESULTADO.map((f) => (
-              <td key={f} data-rotulo={NOME_DA_FRENTE_DO_RESULTADO[f]}>
+              <td key={f} data-rotulo={NOME_DA_FRENTE_DO_RESULTADO[f]} className={f !== "comum" || p.totalCentavos === 0 ? "res-celula--zero" : undefined}>
                 <span className="res-valor res-valor--puro">{reais(f === "comum" ? p.totalCentavos : 0)}</span>
               </td>
             ))}
@@ -283,7 +284,7 @@ function Total({ nome, valores, total, forte, testid }: { nome: string; valores:
     <tr className={`res-total${forte ? " res-total--forte" : ""}`} data-testid={testid}>
       <th scope="row">{nome}</th>
       {FRENTES_DO_RESULTADO.map((f) => (
-        <td key={f} data-rotulo={NOME_DA_FRENTE_DO_RESULTADO[f]}>
+        <td key={f} data-rotulo={NOME_DA_FRENTE_DO_RESULTADO[f]} className={valores[f] === 0 ? "res-celula--zero" : undefined}>
           {reais(valores[f])}
         </td>
       ))}
@@ -308,7 +309,7 @@ function GavetaDaOrigem({ dados, aberto, aoFechar, aoAtualizar }: { dados: Dados
   useEffect(() => {
     void ler();
   }, [ler]);
-  const titulo = `${aberto.nome}${aberto.frente ? ` · ${NOME_DA_FRENTE_DO_RESULTADO[aberto.frente]}` : ""}`;
+  const titulo = `${aberto.nome}${aberto.frente ? ` (${NOME_DA_FRENTE_DO_RESULTADO[aberto.frente]})` : ""}`;
   // A tela não afirma que a soma bate sem conferir: a soma da lista tem de ser o número que está na tela.
   const mudou = origem !== null && origem.totalCentavos !== aberto.esperado;
   return (

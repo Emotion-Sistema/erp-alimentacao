@@ -576,8 +576,8 @@ describe("quem vê (decisão 0041; R6)", () => {
       const r = await resultadoDoMes(app, quem, {});
       expect(r.mes).toBe(mesAtual);
       expect(r.regime).toBe("competencia");
-      expect(r.veSocios, quem.cargoAtivo).toBe(quem === dono || quem === socio || quem === programador);
-      expect(r.proLaborePorSocio === null, quem.cargoAtivo).toBe(!r.veSocios);
+      expect(r.veSocios, String(quem.cargoAtivo)).toBe(quem === dono || quem === socio || quem === programador);
+      expect(r.proLaborePorSocio === null, String(quem.cargoAtivo)).toBe(!r.veSocios);
     }
     for (const cargo of ["gerente", "caixa", "supervisor", "atendente", "cozinheira", "motoboy", "contador"]) {
       const quem = await atorDoCargo(db, cargo);
@@ -696,6 +696,12 @@ describe("os casos de borda", () => {
     // O custo entra pela baixa do estoque, mesmo com o fechamento do caixa ainda fora do Faturamento (D125): a pendência avisa.
     expect(custo(junho)).toMatchObject({ totalCentavos: -300, porFrente: { cozinha: -300, cafeteria: 0, delivery: 0, comum: 0 }, registros: 2 });
     expect(custo(julho)).toMatchObject({ totalCentavos: -100, porFrente: { cozinha: 0, cafeteria: -100, delivery: 0, comum: 0 } });
+    // O dia de cada registro é o dia da loja (no fuso dela), na lista da origem também.
+    const dias = async (m: string, linha: string) => (await origemDoResultado(app, financeiro, { mes: m, regime: "competencia", linha })).itens.map((i) => i.dia);
+    expect(await dias(mes, "vendas")).toEqual(["2025-06-30"]);
+    expect(await dias(seguinte, "vendas")).toEqual(["2025-07-01"]);
+    expect(await dias(mes, "custo_baixa")).toEqual(["2025-06-15", "2025-06-30"]);
+    expect(await dias(seguinte, "custo_baixa")).toEqual(["2025-07-01"]);
     // No caixa (o Pix entra no dia), igual.
     expect(vendas(await resultadoDoMes(app, financeiro, { mes, regime: "caixa" })).totalCentavos).toBe(3000);
     expect(vendas(await resultadoDoMes(app, financeiro, { mes: seguinte, regime: "caixa" })).totalCentavos).toBe(1400);

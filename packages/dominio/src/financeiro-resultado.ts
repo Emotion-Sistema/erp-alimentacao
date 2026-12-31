@@ -157,7 +157,7 @@ function fatoDaVenda(v: VendaSql): Fato {
     tipo: v.tipo,
     dia: v.dia,
     valor: Number(v.valor),
-    descricao: `${formaComBandeira(v.forma, v.bandeira)} · pedido ${v.pedido_id} · ${deOnde(v.sessao_id, v.sem_caixa)}`,
+    descricao: `${formaComBandeira(v.forma, v.bandeira)}, pedido ${v.pedido_id}, ${deOnde(v.sessao_id, v.sem_caixa)}`,
     pedidoId: v.pedido_id,
     contaPagarId: null,
     sessaoId: v.sessao_id,
@@ -205,7 +205,7 @@ function fatoDaTaxa(r: RecebivelSql): Fato {
     dia: r.dia!,
     // A taxa sai (−); na devolução, a taxa volta (+, D79 do PR 11).
     valor: -taxa,
-    descricao: `${formaComBandeira(r.forma, r.bandeira)} de ${reais(Number(r.bruto))} · ${r.fato === "devolucao" ? "devolução" : r.fato === "pagamento" ? "venda" : r.fato === "quitacao" ? "funcionário pagou a conta" : "estorno do pagamento da conta"}${r.pedido_id ? ` · pedido ${r.pedido_id}` : ""} · ${maquininha(r.maquininha)}`,
+    descricao: `${formaComBandeira(r.forma, r.bandeira)} de ${reais(Number(r.bruto))}, ${r.fato === "devolucao" ? "devolução" : r.fato === "pagamento" ? "venda" : r.fato === "quitacao" ? "funcionário pagou a conta" : "estorno do pagamento da conta"}${r.pedido_id ? `, pedido ${r.pedido_id}` : ""}, ${maquininha(r.maquininha)}`,
     pedidoId: r.pedido_id,
     contaPagarId: null,
     sessaoId: null,
@@ -221,7 +221,7 @@ function fatoDoCartaoNoCaixa(r: RecebivelSql): Fato {
     tipo: venda ? (r.fato === "pagamento" ? "venda" : "devolucao") : r.fato === "quitacao" ? "quitacao_funcionario" : "estorno_quitacao",
     dia: r.dia!,
     valor: Number(r.bruto),
-    descricao: `${formaComBandeira(r.forma, r.bandeira)} · cai em ${texto(r.dia!)}${r.pedido_id ? ` · pedido ${r.pedido_id}` : ""} · ${maquininha(r.maquininha)}`,
+    descricao: `${formaComBandeira(r.forma, r.bandeira)}, cai em ${texto(r.dia!)}${r.pedido_id ? `, pedido ${r.pedido_id}` : ""}, ${maquininha(r.maquininha)}`,
     pedidoId: r.pedido_id,
     contaPagarId: null,
     sessaoId: null,
@@ -247,7 +247,7 @@ async function quitacoesNoDia(c: Contexto): Promise<Fato[]> {
     tipo: q.tipo,
     dia: q.dia,
     valor: Number(q.valor),
-    descricao: `${formaComBandeira(q.forma, null)} · ${q.funcionario} · fechamento nº ${q.sessao_id}`,
+    descricao: `${formaComBandeira(q.forma, null)}, ${q.funcionario}, fechamento nº ${q.sessao_id}`,
     pedidoId: null,
     contaPagarId: null,
     sessaoId: q.sessao_id,
@@ -275,7 +275,7 @@ async function faturasPagas(c: Contexto): Promise<Fato[]> {
     tipo: x.tipo,
     dia: x.dia,
     valor: Number(x.valor),
-    descricao: `Fatura de ${nomeDoMes(x.mes)} · ${x.empresa ?? "empresa"}`,
+    descricao: `Fatura de ${nomeDoMes(x.mes)}, ${x.empresa ?? "empresa"}`,
     pedidoId: null,
     contaPagarId: null,
     sessaoId: null,
@@ -337,7 +337,7 @@ async function custoDoEstoque(c: Contexto, linhas: readonly LinhaFixa[]): Promis
       tipo: m.pedido_id !== null ? (m.tipo === "devolucao" ? "volta_estoque" : "baixa_estoque") : "perda",
       dia: m.dia,
       valor,
-      descricao: m.pedido_id !== null ? `Pedido ${m.pedido_id} · movimento nº ${m.id}` : `${m.motivo ?? "Sem motivo"} · movimento nº ${m.id}`,
+      descricao: m.pedido_id !== null ? `Pedido ${m.pedido_id}, movimento nº ${m.id}` : `${m.motivo ?? "Sem motivo"}, movimento nº ${m.id}`,
       pedidoId: m.pedido_id,
       contaPagarId: null,
       sessaoId: null,
@@ -395,7 +395,7 @@ async function contasDoMes(c: Contexto): Promise<{ fatos: Fato[]; compras: { tot
       tipo: "conta",
       dia: x.dia,
       valor: -Number(x.valor),
-      descricao: `${x.descricao}${x.fornecedor ? ` · ${x.fornecedor}` : ""} · conta nº ${x.id}`,
+      descricao: `${x.descricao}${x.fornecedor ? `, ${x.fornecedor}` : ""}, conta nº ${x.id}`,
       pedidoId: null,
       contaPagarId: x.id,
       sessaoId: null,
@@ -432,7 +432,7 @@ async function pagamentosDoMes(c: Contexto, cats: Map<number, Categoria>): Promi
   for (const x of r.rows) {
     const base = {
       dia: x.dia,
-      descricao: `${x.descricao}${x.fornecedor ? ` · ${x.fornecedor}` : ""} · conta nº ${x.conta_id}`,
+      descricao: `${x.descricao}${x.fornecedor ? `, ${x.fornecedor}` : ""}, conta nº ${x.conta_id}`,
       pedidoId: null,
       contaPagarId: x.conta_id,
       sessaoId: null,
@@ -465,7 +465,7 @@ async function pagasPeloSocio(c: Contexto): Promise<Fato[]> {
     tipo: "pago_pelo_socio",
     dia: x.dia,
     valor: -Number(x.valor),
-    descricao: `${x.descricao} · conta nº ${x.conta_id} · ${c.veSocios ? `paga pelo sócio ${x.socio}` : "paga com o dinheiro de um sócio"}`,
+    descricao: `${x.descricao}, conta nº ${x.conta_id}, ${c.veSocios ? `paga pelo sócio ${x.socio}` : "paga com o dinheiro de um sócio"}`,
     pedidoId: null,
     contaPagarId: x.conta_id,
     sessaoId: null,
@@ -492,7 +492,7 @@ const fatoDoProLabore = (p: ProLaboreSql): Fato => ({
   tipo: "pro_labore",
   dia: p.dia,
   valor: -Number(p.valor),
-  descricao: `${p.socio} · ${p.descricao}`,
+  descricao: `${p.socio}: ${p.descricao}`,
   pedidoId: null,
   contaPagarId: null,
   sessaoId: null,
@@ -634,7 +634,7 @@ function ondeEntra(chave: string, cats: Map<number, Categoria>): { nome: string;
   if ((LINHAS_FIXAS as readonly string[]).includes(chave)) {
     const l = chave as LinhaFixa;
     const doGrupo = (k: string) => [...cats.values()].find((x) => x.grupoChave === k);
-    const grupo = l === "taxas_cartao" ? (doGrupo("taxas")?.grupo ?? "Taxas e tarifas") : SECAO_DA_LINHA_FIXA[l] === "custo" ? (doGrupo("custo")?.grupo ?? "Custo das vendas") : l === "pro_labore" ? "Sócios" : "Vendas";
+    const grupo = l === "taxas_cartao" ? (doGrupo("taxas")?.grupo ?? "Taxas e tarifas") : SECAO_DA_LINHA_FIXA[l] === "custo" ? (doGrupo("custo")?.grupo ?? "Custo das vendas") : l === "pro_labore" ? "Sócios" : (doGrupo("receitas")?.grupo ?? "Receitas");
     const ordemDoGrupo = l === "taxas_cartao" ? (doGrupo("taxas")?.ordemDoGrupo ?? 0) : 0;
     return { nome: NOME_DA_LINHA_FIXA[l], secao: SECAO_DA_LINHA_FIXA[l], grupo, ordem: ordemDoGrupo * 1_000_000 + LINHAS_FIXAS.indexOf(l) };
   }
