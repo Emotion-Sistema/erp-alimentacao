@@ -1015,36 +1015,70 @@ describe("revisão do PR 798", () => {
     expect(o.itens.map((i) => [i.tipo, i.dia, i.valorCentavos])).toEqual([["estorno_fatura", "2025-11-03", -50_000]]);
   });
 
-  it("D114: a compra do estoque com a categoria mudada para uma que não é de custo entra na competência como despesa; L7: a conta à mão em Taxas de cartão avisa", { timeout: 90_000 }, async () => {
-    const mes = "2025-05";
+  it("D114 (2ª revisão do PR 798): o detergente comprado, com a conta mudada para Limpeza e lançado como perda, entra uma vez só: -R$ 30,00 pela perda", { timeout: 90_000 }, async () => {
+    const mes = "2024-11";
     const limpeza = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE chave = 'manutencao.limpeza'`.execute(db)).rows[0]!.id;
-    const taxasCartao = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE chave = 'taxas.cartao'`.execute(db)).rows[0]!.id;
-    const e1 = await registrarEntrada(app, gerente, { fornecedorId: fornecedor, notaNumero: `NF-${++n}`, notaData: `${mes}-12`, itens: [{ ingredienteId: carne, quantidade: "100", local: "guardado", valorCentavos: 4_000 }] });
-    const e2 = await registrarEntrada(app, gerente, { fornecedorId: fornecedor, notaNumero: `NF-${++n}`, notaData: `${mes}-13`, itens: [{ ingredienteId: carne, quantidade: "100", local: "guardado", valorCentavos: 6_000 }] });
+    const detergente = (await salvarIngrediente(db, socio, { nome: `Detergente res ${sufixo}`, unidadeBase: "un", area: "cozinha" })).id;
+    const e = await registrarEntrada(app, gerente, { fornecedorId: fornecedor, notaNumero: `NF-${++n}`, notaData: `${mes}-05`, itens: [{ ingredienteId: detergente, quantidade: "1", local: "em_uso", valorCentavos: 3_000 }] });
     await lancarComprasRecebidas(worker);
-    const contaDe = async (m: string) => (await sql<{ id: number }>`SELECT conta_id AS id FROM fin_conta_pagar_compra WHERE movimento_id = ${m}::bigint`.execute(db)).rows[0]!.id;
+    const contaId = (await sql<{ id: number }>`SELECT conta_id AS id FROM fin_conta_pagar_compra WHERE movimento_id = ${e.movimentoId}::bigint`.execute(db)).rows[0]!.id;
     const antes = await resultadoDoMes(app, socio, { mes });
-    expect(antes.comprasDoEstoque).toEqual({ totalCentavos: 10_000, contas: 2 });
-    expect(antes.contaNaTaxaDeCartao).toBe(false);
-    // A segunda compra era de produtos de limpeza: a pessoa muda a categoria da conta.
-    const c2 = await verContaAPagar(app, financeiro, { id: await contaDe(e2.movimentoId) });
+    // A conta da compra muda para Limpeza (o detergente não é comida): continua fora da soma.
+    const c = await verContaAPagar(app, financeiro, { id: contaId });
     await mudarContaAPagar(app, financeiro, {
       chave: ch(),
-      id: c2.id,
-      versao: c2.atual.versao,
+      id: c.id,
+      versao: c.atual.versao,
       motivo: "Era material de limpeza",
-      fornecedorId: c2.atual.fornecedorId,
+      fornecedorId: c.atual.fornecedorId,
       categoriaId: limpeza,
-      descricao: c2.atual.descricao,
-      competencia: c2.atual.competencia,
-      parcelas: c2.atual.parcelas.map((x) => ({ vencimento: x.vencimento, valorCentavos: x.valorCentavos })),
+      descricao: c.atual.descricao,
+      competencia: c.atual.competencia,
+      parcelas: c.atual.parcelas.map((x) => ({ vencimento: x.vencimento, valorCentavos: x.valorCentavos })),
     });
+    // O detergente sai do estoque como perda, no mesmo mês.
+    const perda = await registrarPerda(db, socio, { ingredienteId: detergente, quantidade: "1", area: "cozinha", local: "em_uso", motivo: "estragou" });
+    const quando = await naLoja(`${mes}-20`, "10:00");
+    await porFora(async (trx) => void (await sql`UPDATE estoque_movimento SET criado_em = ${quando.toISOString()}::timestamptz WHERE id = ${perda.movimentoId}::bigint`.execute(trx)));
     const depois = await resultadoDoMes(app, socio, { mes });
-    expect(depois.comprasDoEstoque).toEqual({ totalCentavos: 4_000, contas: 1 });
-    expect(depois.linhas.find((l) => l.chave === `cat.${limpeza}`)).toMatchObject({ secao: "despesas", totalCentavos: -6_000, porFrente: { cozinha: 0, cafeteria: 0, delivery: 0, comum: -6_000 } });
-    expect(depois.operacao.totalCentavos).toBe(antes.operacao.totalCentavos - 6_000);
-    expect(await contaDe(e1.movimentoId)).toBeGreaterThan(0);
-    // A conta lançada à mão em "Taxas de cartão" acende o aviso de que pode somar com a taxa calculada.
+    expect(depois.comprasDoEstoque).toEqual({ totalCentavos: (antes.comprasDoEstoque?.totalCentavos ?? 0), contas: antes.comprasDoEstoque?.contas ?? 0 });
+    expect(depois.linhas.find((l) => l.chave === `cat.${limpeza}`)).toBeUndefined();
+    const perdas = (r: ResultadoDoMes) => r.linhas.find((l) => l.chave === "perdas")!;
+    expect(perdas(depois).totalCentavos - perdas(antes).totalCentavos).toBe(-3_000);
+    expect(perdas(depois).porFrente.cozinha - perdas(antes).porFrente.cozinha).toBe(-3_000);
+    expect(depois.operacao.totalCentavos - antes.operacao.totalCentavos).toBe(-3_000);
+    expect(depois.resultado!.totalCentavos - antes.resultado!.totalCentavos).toBe(-3_000);
+    conferirAsSomas(depois);
+  });
+
+  it("D114 (2ª revisão do PR 798): o queijo comprado e vendido no misto entra uma vez só, pelo custo da baixa; a conta da compra fica fora", { timeout: 90_000 }, async () => {
+    const mes = "2024-12";
+    const queijo = (await salvarIngrediente(db, socio, { nome: `Queijo res ${sufixo}`, unidadeBase: "g", area: "cozinha" })).id;
+    const e = await registrarEntrada(app, gerente, { fornecedorId: fornecedor, notaNumero: `NF-${++n}`, notaData: `${mes}-02`, itens: [{ ingredienteId: queijo, quantidade: "1000", local: "em_uso", valorCentavos: 5_000 }] });
+    await lancarComprasRecebidas(worker);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_conta_pagar_compra WHERE movimento_id = ${e.movimentoId}::bigint`.execute(db)).rows[0]!.n).toBe(1);
+    const t = (await sql<{ cat: number; chapa: number }>`SELECT categoria_id AS cat, tipo_producao_id AS chapa FROM produto WHERE id = ${prato}`.execute(db)).rows[0]!;
+    const misto = (await salvarProduto(db, socio, { nome: `Misto res ${sufixo}`, categoriaId: t.cat, precoCentavos: 1500, tipoProducaoId: t.chapa, tempoPreparoMin: 5 })).id;
+    await salvarFicha(db, socio, { tipo: "produto", produtoId: misto, receita: { rende: "1", itens: [{ ingredienteId: queijo, quantidade: "100" }] } });
+    const cx = await caixaAberto();
+    const p = await pedidoEnviado([[misto, 1]]);
+    await pagar(cx, p.pedidoId, "pix", 1500);
+    await venderEm(p.pedidoId, await naLoja(`${mes}-10`, "12:00"));
+    await fecharELancar(cx, { fechadaEm: await naLoja(`${mes}-10`, "18:00") });
+    const r = await resultadoDoMes(app, socio, { mes });
+    // A compra (R$ 50,00) fica fora da soma; o queijo entra pelo custo da baixa: 100 g a 5 centavos o grama.
+    expect(r.comprasDoEstoque).toEqual({ totalCentavos: 5_000, contas: 1 });
+    expect(r.linhas.find((l) => l.chave === "vendas")).toMatchObject({ totalCentavos: 1_500, porFrente: { cozinha: 1_500, cafeteria: 0, delivery: 0, comum: 0 } });
+    expect(r.linhas.find((l) => l.chave === "custo_baixa")).toMatchObject({ totalCentavos: -500, porFrente: { cozinha: -500, cafeteria: 0, delivery: 0, comum: 0 } });
+    expect(r.linhas.some((l) => l.chave.startsWith("cat."))).toBe(false);
+    expect(r.operacao.totalCentavos).toBe(1_000);
+    conferirAsSomas(r);
+  });
+
+  it("L7: a conta lançada à mão em Taxas de cartão avisa que pode somar com a taxa calculada", { timeout: 60_000 }, async () => {
+    const mes = "2025-05";
+    const taxasCartao = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE chave = 'taxas.cartao'`.execute(db)).rows[0]!.id;
+    expect((await resultadoDoMes(app, financeiro, { mes })).contaNaTaxaDeCartao).toBe(false);
     await lancarContaAPagar(app, financeiro, { chave: ch(), categoriaId: taxasCartao, descricao: `Aluguel da maquininha ${sufixo}`, competencia: mes, parcelas: [{ vencimento: `${mes}-20`, valorCentavos: 9_900 }] });
     expect((await resultadoDoMes(app, financeiro, { mes })).contaNaTaxaDeCartao).toBe(true);
     expect((await resultadoDoMes(app, financeiro, { mes: "2025-02" })).contaNaTaxaDeCartao).toBe(false);

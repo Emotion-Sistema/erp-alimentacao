@@ -1446,11 +1446,12 @@ segue da D111.
   depois). O item sem ticket (a bebida da geladeira) ou com tickets de áreas diferentes (o combo) segue o resto do pedido; o pedido
   sem nenhum item com área vai para a cozinha. A taxa do cartão e o custo da baixa do pedido vão na mesma proporção da venda dele
   (H14: "descontos e taxas repartidos pelo valor dos itens").
-- **D114. As compras recebidas no estoque (PR 6) numa categoria de custo ficam fora da competência:** o custo delas entra pela
-  baixa, quando a mercadoria é vendida (H15); contar a conta também seria contar duas vezes. A tela mostra o total delas à parte
-  ("fora da soma"). **A compra cuja categoria foi mudada para uma que não é de custo** (ex.: Limpeza; decisão do coordenador na
-  revisão do PR 798) entra na competência como despesa, no mês da competência dela. No caixa entra o pagamento de todas, na
-  categoria. As outras contas do grupo Custo das vendas (lançadas à mão, sem entrada no estoque) entram nos dois.
+- **D114. As compras recebidas no estoque (PR 6) ficam fora da competência, qualquer que seja a categoria da conta** (decisão do
+  coordenador na 2ª revisão do PR 798, que desfez a exceção da 1ª): o que entrou no estoque só entra no resultado **pela saída
+  dele**, a baixa por ficha técnica ou a perda (H15); somar a conta também seria contar duas vezes (o detergente lançado como perda
+  dava -R$ 60,00 em vez de -R$ 30,00). A tela mostra o total delas à parte ("fora da soma"), com o aviso de que o item fora de ficha
+  técnica só entra quando a saída dele é registrada no estoque. No caixa entra o pagamento delas, na categoria. As outras contas do
+  grupo Custo das vendas (lançadas à mão, sem entrada no estoque) entram nos dois.
 - **D115. As perdas do estoque** em linha própria (H15), no dia da perda, sem as desfeitas; a frente é a área do estoque quando
   o movimento é todo da cozinha ou da cafeteria; senão, comum. O consumo sem pedido não existe hoje (só o pedido baixa por
   ficha); se um dia existir, entra no PR que o criar.
@@ -1505,19 +1506,36 @@ segue da D111.
   por caixa, a tela avisa que inclui o que ainda vai cair dos cartões até o fim do mês. **L6:** todas as leituras numa transação só,
   `REPEATABLE READ READ ONLY` (a permissão e a recusa na auditoria antes dela). **L7:** com conta lançada à mão na categoria Taxas de
   cartão no mês, a tela avisa que ela pode somar com a taxa calculada (`contaNaTaxaDeCartao`).
-- **D114:** a compra com a categoria mudada para uma que não é de custo entra como despesa na competência (teste).
+- **D114:** a compra com a categoria mudada para uma que não é de custo entra como despesa na competência (desfeito na 2ª rodada, abaixo).
+
+### 2ª rodada da revisão do PR 798 (reprovado só pela D114; decisões do coordenador)
+- **B1:** a compra com a categoria mudada entrava como despesa e de novo pela baixa ou pela perda. A D114 voltou ao original: toda
+  compra que entrou no estoque entra só pela saída dele, qualquer que seja a categoria (limite registrado). Testes dos dois roteiros
+  do revisor (o detergente lançado como perda: -R$ 30,00, uma vez só; o queijo vendido no misto: só o custo da baixa) e sabotagens
+  que voltam a somar a conta. Na tela, o aviso perto de "fora da soma".
+- **L1:** a frente com a situação de hoje do pedido, registrada nos limites com a D126 (o corte no fim do mês não foi feito: quebraria
+  a devolução com os mesmos pesos da venda). **L2:** desempenho medido de novo com a consulta nova (limites).
 
 ### Limites conhecidos
 - O estoque não tem loja (um só estoque; várias lojas ficam fora da E30): as perdas são as do estoque inteiro.
-- A leitura soma o mês inteiro a cada abertura (sem índice novo); não foi medida com o volume de um ano de vendas.
+- **Desempenho** (L2 da 2ª revisão do PR 798): a leitura soma o mês inteiro a cada abertura, sem índice novo. Medido com 109.500
+  pedidos fictícios (um ano, 300 por dia, 2 itens e 2 tickets cada, 10% com item cancelado, um terço no crédito com o previsto, a
+  baixa de cada pedido), um mês de 9.000 vendas: por competência 0,45 a 0,51 s, por caixa 0,35 a 0,41 s, a origem das vendas 0,30 a
+  0,34 s. A medição achou um erro da 1ª correção: a área pelo ticket era buscada item por item, e o item do ticket não tem índice
+  (mais de 10 minutos); a consulta passou a ir pelas rodadas e pelos tickets, que têm índice.
 - **A área do tipo de produção** (cozinha ou cafeteria) pode ser mudada no cadastro do tipo, e o sistema não guarda a área de antes:
   a frente usa o tipo da época (o ticket), com a área de hoje desse tipo (L2 da revisão do PR 798).
 - **As diferenças de contagem do estoque** (o CMV real) ficam para a E32; aqui só a baixa por ficha técnica e as perdas.
+- **Item fora de ficha técnica, como limpeza e embalagem, só entra no resultado quando a saída dele é registrada no estoque (perda
+  ou consumo)** (D114): a conta da compra nunca soma na competência.
 - **Um mês que já passou pode mudar** (D126): o estorno de um pagamento, a perda desfeita ou a conta cancelada depois tiram o registro
-  do mês em que ele estava. Fica assim (gerencial) até existir o fechamento do mês (PR 19).
+  do mês em que ele estava. Também a **frente** usa a situação de hoje do pedido (L1 da 2ª revisão do PR 798): um item cancelado
+  depois muda a divisão da venda de um mês passado (o total não muda). Usar só os cancelamentos até o fim do mês faria a devolução
+  feita no mês seguinte ser dividida com outros pesos que a venda (quebra a B1 da 1ª revisão), então não foi feito. Fica assim
+  (gerencial) até existir o fechamento do mês (PR 19).
 
 ### Evidência
-- `packages/dominio/testes/financeiro-resultado.teste.ts` (17 testes, com os da revisão do PR 798, num banco só do arquivo, a gestão e o worker nos papéis de
+- `packages/dominio/testes/financeiro-resultado.teste.ts` (19 testes, com os das duas rodadas da revisão do PR 798, num banco só do arquivo, a gestão e o worker nos papéis de
   verdade): a regra do arredondamento (exemplos e 20.000 sorteios com semente fixa contra uma conta escrita à parte); quem vê,
   cargo por cargo, com a recusa na auditoria; o pró-labore com e sem nome, o estornado fora, a origem recusada para o
   administrador e o financeiro; aportes e retiradas fora; o mês sem dados; a virada do mês no fuso da loja (23:59:59,999 e 00:00,

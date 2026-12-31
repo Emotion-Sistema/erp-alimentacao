@@ -369,10 +369,10 @@ const RATEIO = sql`(SELECT json_agg(json_build_object('frente', r.frente, 'cente
 
 /**
  * As contas a pagar com a competência no mês (a versão que vale, sem as canceladas), pelo plano de contas: só competência. As
- * contas das compras recebidas no estoque numa categoria de CUSTO ficam fora (D114): o custo delas entra pela baixa, quando a
- * mercadoria é vendida. A compra cuja categoria foi mudada para uma que não é de custo (ex.: Limpeza) entra como as outras contas.
+ * contas das compras recebidas no estoque ficam SEMPRE fora (D114, 2ª revisão do PR 798), qualquer que seja a categoria: o que
+ * entrou no estoque só entra no resultado pela saída dele (a baixa por ficha técnica ou a perda); somar a conta seria contar duas vezes.
  */
-async function contasDoMes(c: Contexto, cats: Map<number, Categoria>): Promise<{ fatos: Fato[]; compras: { totalCentavos: number; contas: number } }> {
+async function contasDoMes(c: Contexto): Promise<{ fatos: Fato[]; compras: { totalCentavos: number; contas: number } }> {
   const r = await sql<{ id: number; origem: string; categoria_id: number; descricao: string; fornecedor: string | null; dia: string; valor: string; rateio: RateioSql }>`
     SELECT cp.id, cp.origem, v.categoria_id, v.descricao, fo.nome AS fornecedor, to_char(v.competencia, 'YYYY-MM-DD') AS dia, v.valor_centavos::text AS valor,
       ${RATEIO} AS rateio
@@ -386,7 +386,7 @@ async function contasDoMes(c: Contexto, cats: Map<number, Categoria>): Promise<{
   let compras = 0;
   let contas = 0;
   for (const x of r.rows) {
-    if (x.origem === "compra" && cats.get(x.categoria_id)?.tipo === "custo") {
+    if (x.origem === "compra") {
       compras += Number(x.valor);
       contas++;
       continue;
@@ -516,15 +516,25 @@ async function pesosDosPedidos(db: Banco, ids: number[]): Promise<Map<number, Re
   const m = new Map<number, RepartePronto>();
   if (!ids.length) return m;
   const r = await sql<{ id: number; canal: string; coz_vivo: string; caf_vivo: string; vivos: number; coz_todos: string; caf_todos: string }>`
-    WITH it AS (
-      SELECT x.id AS pedido, x.canal, i.id AS item, i.unitario_centavos::bigint AS unitario, i.quantidade AS q,
-        coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0) AS cancelado,
-        (SELECT CASE WHEN count(DISTINCT t.area) = 1 THEN min(t.area) END
-         FROM producao_ticket_item ti JOIN producao_ticket pt ON pt.id = ti.ticket_id JOIN tipo_producao t ON t.id = pt.tipo_producao_id
-         WHERE ti.pedido_item_id = i.id) AS area
+    -- Pelos índices que existem: as rodadas do pedido, os tickets da rodada e os itens do ticket (o item do ticket não tem
+    -- índice próprio: a busca item por item lia a tabela inteira para cada item; medido com 109.500 pedidos).
+    WITH r AS (SELECT r.id, r.pedido_id FROM pedido_rodada r WHERE r.pedido_id = ANY(${ids}::int[]) AND r.estado = 'enviada'),
+    area AS (
+      SELECT ti.pedido_item_id AS item, CASE WHEN count(DISTINCT t.area) = 1 THEN min(t.area) END AS area
+      FROM r JOIN producao_ticket pt ON pt.rodada_id = r.id JOIN producao_ticket_item ti ON ti.ticket_id = pt.id
+      JOIN tipo_producao t ON t.id = pt.tipo_producao_id
+      GROUP BY ti.pedido_item_id
+    ), canc AS (
+      SELECT c.pedido_item_id AS item, sum(c.quantidade) AS q
+      FROM r JOIN pedido_item i ON i.rodada_id = r.id JOIN pedido_item_cancelamento c ON c.pedido_item_id = i.id
+      GROUP BY c.pedido_item_id
+    ), it AS (
+      SELECT x.id AS pedido, x.canal, i.id AS item, i.unitario_centavos::bigint AS unitario, i.quantidade AS q, coalesce(cc.q, 0) AS cancelado, a.area
       FROM pedido x
-      LEFT JOIN pedido_rodada r ON r.pedido_id = x.id AND r.estado = 'enviada'
+      LEFT JOIN r ON r.pedido_id = x.id
       LEFT JOIN pedido_item i ON i.rodada_id = r.id AND i.unitario_centavos IS NOT NULL
+      LEFT JOIN area a ON a.item = i.id
+      LEFT JOIN canc cc ON cc.item = i.id
       WHERE x.id = ANY(${ids}::int[])
     )
     SELECT pedido AS id, canal,
@@ -628,7 +638,7 @@ async function fatosDoMes(c: Contexto, linha: string | null, cats: Map<number, C
   if (c.regime === "competencia" && (quer("custo_baixa") || quer("perdas"))) fatos.push(...(await custoDoEstoque(c, linha === null ? doRegime : [linha as LinhaFixa])));
   if (ehCat) {
     if (c.regime === "competencia") {
-      const r = await contasDoMes(c, cats);
+      const r = await contasDoMes(c);
       fatos.push(...r.fatos);
       compras = r.compras;
     }

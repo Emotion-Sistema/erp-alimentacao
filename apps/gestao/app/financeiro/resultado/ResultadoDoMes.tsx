@@ -173,7 +173,12 @@ export function ResultadoDoMes() {
               <BlocoDoPainel id="compras" titulo="Compras do estoque (fora da soma)">
                 <p className="res-apoio__texto" data-testid="compras-do-estoque">
                   {reais(dados.comprasDoEstoque.totalCentavos)} em {plural(dados.comprasDoEstoque.contas, "conta", "contas")} de compras recebidas no estoque com competência neste mês.
-                  Elas entram no custo quando a mercadoria é vendida (pela baixa da ficha técnica); no resultado por caixa, entra o pagamento delas.
+                  Elas entram no custo quando a mercadoria sai do estoque (a baixa da ficha técnica ou a perda); no resultado por caixa, entra o
+                  pagamento delas.
+                </p>
+                <p className="res-apoio__texto" data-testid="aviso-fora-de-ficha">
+                  Item fora de ficha técnica (limpeza, embalagem) só entra no resultado quando a saída dele é registrada no estoque (perda ou
+                  consumo).
                 </p>
               </BlocoDoPainel>
             )}

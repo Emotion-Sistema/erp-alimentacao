@@ -160,7 +160,7 @@ export type ResultadoDoMes = {
   proLaborePorSocio: ProLaboreDoSocio[] | null;
   /** A sorveteria 60 Sabores À PARTE (RC-11, decisão 0046): fora de todos os números acima. */
   sorveteria: { totalCentavos: number; dias: number };
-  /** Só na competência: as contas das compras recebidas no estoque (PR 6), fora da soma (entram no custo pela baixa, D114). */
+  /** Só na competência: as contas das compras recebidas no estoque (PR 6), fora da soma (entram pela saída do estoque, D114). */
   comprasDoEstoque: { totalCentavos: number; contas: number } | null;
   pendencias: PendenciasDoResultado;
   /** Quem está vendo tem `financeiro.socios` (vê as linhas de baixo da operação, o resultado do mês e o nome dos sócios). */
