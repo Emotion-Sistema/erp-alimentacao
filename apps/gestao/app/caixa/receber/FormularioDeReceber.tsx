@@ -3,7 +3,8 @@
 /** Receber na conta: a forma, o valor, o troco e o Pix integrado. Passo da gaveta da conta (JanelaDaConta). */
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { Botao } from "@erp/interface";
-import { BANDEIRAS, FORMAS_DA_MAQUININHA, FORMAS_DE_PAGAMENTO, NOME_DA_FORMA, reais, type ContaNoCaixa, type FormaDePagamento } from "@erp/dominio/caixa";
+import { BANDEIRAS, FORMAS_DA_MAQUININHA, FORMAS_DE_PAGAMENTO, MSG_TURNO_OUTRO, NOME_DA_FORMA, reais, type ContaNoCaixa, type FormaDePagamento } from "@erp/dominio/caixa";
+import { usarTurnoDaTela } from "../turno-da-tela";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { QUEM_DIGITA_O_CODIGO_NA_CONTA } from "@erp/dominio/permissoes";
 import type { CobrancaPix, PixNoCaixa } from "@erp/dominio/pix";
@@ -54,6 +55,8 @@ export function FormularioDeReceber({
   const [gravando, setGravando] = useState(false);
   const [chave, setChave] = useState(() => novaChave("caixa-receber"));
   const idDoForm = useId();
+  // O turno desta aba (revisão do PR 784): com outro turno aberto agora (outra pessoa entrou em outra aba), o servidor recusa.
+  const turnoDaTela = usarTurnoDaTela();
   const maquininha = FORMAS_DA_MAQUININHA.includes(forma);
   const v = centavosDoTexto(valor);
   const rec = centavosDoTexto(recebido);
@@ -66,6 +69,11 @@ export function FormularioDeReceber({
     if (forma === "dinheiro" && (rec === null || rec < v)) return setErro("Digite quanto o cliente deu (igual ou maior do que o valor).");
     if (maquininha && (!bandeira || !comprovante.trim())) return setErro("Escolha a bandeira e digite o número do comprovante da maquininha.");
     setGravando(true);
+    const turno = await turnoDaTela.turnoParaEnviar();
+    if (turno === "antiga") {
+      setGravando(false);
+      return setErro(MSG_TURNO_OUTRO);
+    }
     const r = await chamarComRepeticao<ContaNoCaixa>("/api/caixa/receber", {
       pedidoId: conta.pedidoId,
       forma,
@@ -75,7 +83,9 @@ export function FormularioDeReceber({
       ...(pagador ? { pagador } : {}),
       ...(forma === "conta_funcionario" ? { funcionario: { login: funcLogin, senha: funcSenha, ...(funcCodigo.trim() ? { codigo: funcCodigo.trim() } : {}) } } : {}),
       chave,
+      ...(turno !== null ? { turno } : {}),
     });
+    turnoDaTela.verResposta(r);
     setFuncSenha("");
     setFuncCodigo("");
     setGravando(false);
@@ -97,7 +107,15 @@ export function FormularioDeReceber({
   const gerarPix = () =>
     pixGerado.enviar(async () => {
       setErro("");
-      const r = await chamar<CobrancaPix>("/api/caixa/pix", "POST", { pedidoId: conta.pedidoId, ...(pagador ? { pagador } : {}), chave: chavePix });
+      const turno = await turnoDaTela.turnoParaEnviar();
+      if (turno === "antiga") return setErro(MSG_TURNO_OUTRO);
+      const r = await chamar<CobrancaPix>("/api/caixa/pix", "POST", {
+        pedidoId: conta.pedidoId,
+        ...(pagador ? { pagador } : {}),
+        chave: chavePix,
+        ...(turno !== null ? { turno } : {}),
+      });
+      turnoDaTela.verResposta(r);
       if (r.ok || (r.status >= 400 && r.status < 500)) setChavePix(novaChave("caixa-pix"));
       if (!r.ok || !r.dados) return setErro(r.mensagem);
       aoGerarPix(r.dados);
@@ -107,7 +125,10 @@ export function FormularioDeReceber({
   const quitarZerada = () =>
     zerada.enviar(async () => {
       setErro("");
-      const r = await chamar<ContaNoCaixa>("/api/caixa/quitar", "POST", { pedidoId: conta.pedidoId });
+      const turno = await turnoDaTela.turnoParaEnviar();
+      if (turno === "antiga") return setErro(MSG_TURNO_OUTRO);
+      const r = await chamar<ContaNoCaixa>("/api/caixa/quitar", "POST", { pedidoId: conta.pedidoId, ...(turno !== null ? { turno } : {}) });
+      turnoDaTela.verResposta(r);
       if (!r.ok || !r.dados) return setErro(r.mensagem);
       aoMudar(r.dados, "Conta fechada sem valor.");
     });

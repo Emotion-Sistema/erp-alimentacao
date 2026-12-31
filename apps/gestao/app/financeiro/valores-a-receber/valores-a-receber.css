@@ -1,0 +1,11 @@
+/* Valores a receber (E30 PR 12): só o que é desta tela, com as variáveis do tema (decisão 0028). */
+/* O que está sem taxa cadastrada fica em destaque: a linha fina do bloco na cor de atenção (nunca como zero). */
+.vr-sem-taxa {
+  border-color: var(--situacao-atencao-texto);
+}
+/* A situação da taxa que já existe, embaixo do "Abrir a taxa" (revisão do PR 792, M1). */
+.vr-situacao {
+  display: block;
+  margin-top: 4px;
+  white-space: normal;
+}

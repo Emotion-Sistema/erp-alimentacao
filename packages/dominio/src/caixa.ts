@@ -24,7 +24,7 @@ import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { conferirAutorizacaoDoCelular, consumirAutorizacao } from "./caixa-autorizacao";
 import { vigiarDiferenca } from "./caixa-vigia";
-import { CARGOS_AVISADOS_DA_TOLERANCIA, CHECKLIST_PADRAO, DINHEIRO, LIMITE_GAVETA_PADRAO, TOLERANCIA_PADRAO, MAX_POR_CEDULA, reais, somarContagem, type AjustesDoCaixa, type Contagem, type RespostaDoMovimento, type SessaoDoCaixa, type SituacaoDoCaixa } from "./caixa-comum";
+import { CARGOS_AVISADOS_DA_TOLERANCIA, CHECKLIST_PADRAO, CODIGO_ENVELOPE_REPETIDO, CODIGO_JA_LANCADO, CODIGO_JA_LANCADO_OUTRO_TURNO, CODIGO_TURNO_OUTRO, DINHEIRO, LIMITE_GAVETA_PADRAO, TOLERANCIA_PADRAO, MAX_POR_CEDULA, MSG_TURNO_OUTRO, reais, somarContagem, type AjustesDoCaixa, type Contagem, type RespostaDoMovimento, type SessaoDoCaixa, type SituacaoDoCaixa } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
@@ -57,6 +57,24 @@ const contagem = z
     error: "Contagem inválida.",
   })
   .refine((c) => Object.keys(c).every((k) => (DINHEIRO as readonly number[]).some((v) => String(v) === k)), "Use só cédulas e moedas do real.");
+/**
+ * O turno (a sessão do caixa) que a tela mostrava quando a pessoa agiu (revisão do PR 784, L2 e L3). Pela API (as rotas da
+ * gestão) é obrigatório (`exigirTurno`): uma aba antiga, com o JavaScript de antes em cache, não manda e é recusada. Dentro do
+ * servidor (testes de domínio, semente, treino) a função aceita sem ele.
+ */
+const turno = z.number({ error: "Turno inválido." }).int("Turno inválido.").positive("Turno inválido.").max(MAIOR_ID, "Turno inválido.").optional();
+/**
+ * A tela mandou o turno e ele não é o turno aberto de quem está logado agora: outra pessoa entrou em outra aba do mesmo
+ * navegador (o pedido sai com o login dela), ou o turno fechou. Recusa com `turno_outro`: nada mexe no caixa errado. Com
+ * `exigir` (a API), sem o turno também é `turno_outro` quando há caixa aberto: é a aba antiga, de antes desta regra.
+ */
+export function conferirTurnoDaTela(aberta: { id: number } | null, turnoDaTela: number | undefined, exigir = false): void {
+  // Sem turno e sem caixa aberto, segue para a recusa de sempre ("Abra o caixa antes."): nada mexeria em caixa nenhum.
+  if (turnoDaTela === undefined ? exigir && aberta !== null : aberta?.id !== turnoDaTela) throw new ErroDeRegra("conflito", MSG_TURNO_OUTRO, { codigo: CODIGO_TURNO_OUTRO });
+}
+/** `exigirTurno`: pela API, o turno da tela é obrigatório (revisão do PR 784). */
+export type OpcoesDoTurno = { exigirTurno?: boolean };
+
 const envelope = z
   .string({ error: "Número do envelope inválido." })
   .transform((s) => s.trim())
@@ -385,6 +403,7 @@ const esquemaMovimento = z
     envelope: envelope.optional(),
     autorizacao,
     chave,
+    turno,
   })
   .strict()
   .refine((d) => d.tipo !== "sangria" || d.envelope, { message: "Diga o número do envelope da sangria." });
@@ -439,19 +458,21 @@ function conferirRepeticaoDoMovimento(ja: LancadoComAChave, quem: Ator, sessaoId
   // Outra pessoa ou outro tipo com a mesma chave: não é repetição deste lançamento.
   if (ja.por !== quem.usuarioId || ja.tipo !== d.tipo) throw new ErroDeRegra("conflito", "Chave já usada.");
   // De outro turno (ou de outro terminal): a repetição não conta como lançada neste.
+  // Com o código próprio: a tela apaga a pendência e troca a chave (senão o operador ficaria preso nesta chave; revisão do PR 784, B1).
   if (ja.sessao !== sessaoId)
-    throw new ErroDeRegra("conflito", "A tentativa anterior tinha entrado no turno passado deste operador, e nada foi lançado neste. Feche esta janela e lance de novo.");
+    throw new ErroDeRegra("conflito", "A tentativa anterior entrou no turno passado. Confira o valor e lance de novo, se precisar.", { codigo: CODIGO_JA_LANCADO_OUTRO_TURNO });
   // Outro valor, motivo ou envelope (a sangria que trocou de envelope depois da resposta perdida): o anterior JÁ ENTROU
   // (revisão do PR 732; antes, o envelope trocado só dizia "Chave já usada.").
   if (ja.valor !== d.valorCentavos || ja.motivo !== d.motivo || (ja.numero ?? "").toUpperCase() !== (d.envelope ?? "").toUpperCase())
-    throw new ErroDeRegra("conflito", MSG_JA_ENTROU);
+    throw new ErroDeRegra("conflito", MSG_JA_ENTROU, { codigo: CODIGO_JA_LANCADO });
 }
 
 /** Sangria (tirar dinheiro) ou suprimento (pôr troco). Repetir com a mesma chave não lança de novo. */
-export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados: unknown): Promise<RespostaDoMovimento> {
+export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados: unknown, opcoes: OpcoesDoTurno = {}): Promise<RespostaDoMovimento> {
   const quem = await daUnidade(db, ator, "caixa.operar");
   const d = validar(esquemaMovimento, dados);
   const aberta = await sessaoAbertaDe(db, quem.usuarioId);
+  conferirTurnoDaTela(aberta, d.turno, opcoes.exigirTurno);
   if (!aberta || aberta.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Abra o caixa antes.");
   const repetido = (
     await sql<LancadoComAChave>`SELECT m.sessao_id AS sessao, m.por, m.tipo, m.valor_centavos AS valor, m.motivo, e.numero FROM caixa_movimento m LEFT JOIN caixa_envelope e ON e.movimento_id = m.id
@@ -490,6 +511,7 @@ export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados
         throw new ErroDeRegra(
           "conflito",
           "Este número de envelope já foi usado em outra sangria ou fechamento. Confira a lista de sangrias antes de lançar de novo; se o dinheiro está noutro envelope, use o número dele.",
+          { codigo: CODIGO_ENVELOPE_REPETIDO },
         );
       }
     }
@@ -523,7 +545,11 @@ export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados
 function envelopeRepetido(e: unknown): unknown {
   const pg = e as { code?: string; constraint?: string };
   if (pg.code === "23505" && pg.constraint === "caixa_envelope_numero")
-    return new ErroDeRegra("conflito", "Este número de envelope já foi usado. Confira a lista de sangrias antes de lançar de novo; se o dinheiro está noutro envelope, use o número dele.");
+    return new ErroDeRegra(
+      "conflito",
+      "Este número de envelope já foi usado. Confira a lista de sangrias antes de lançar de novo; se o dinheiro está noutro envelope, use o número dele.",
+      { codigo: CODIGO_ENVELOPE_REPETIDO },
+    );
   return e;
 }
 
@@ -556,6 +582,7 @@ const esquemaFechar = z
     // Contas com pagamento pela metade neste caixa: o que fica pendente e por quê (E18).
     pendencia: texto("Pendência", 3, 300).optional(),
     chave,
+    turno,
   })
   .strict();
 
@@ -729,7 +756,7 @@ function conferirRepeticaoDoFechamento(ja: FechadoComAChave, quem: Ator, d: z.in
     );
 }
 
-export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown): Promise<{ sessaoId: number; pixCancelados: number }> {
+export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown, opcoes: OpcoesDoTurno = {}): Promise<{ sessaoId: number; pixCancelados: number }> {
   const quem = await daUnidade(db, ator, "caixa.operar");
   const d = validar(esquemaFechar, dados);
   for (const [k, q] of Object.entries(d.deixado))
@@ -746,6 +773,8 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
     return { sessaoId: repetido.sessao_id, pixCancelados: 0 };
   }
   const aberta = await sessaoAbertaDe(db, quem.usuarioId);
+  // Depois da repetição (o toque duplo do fechamento que já entrou devolve o mesmo, com o turno já fechado).
+  conferirTurnoDaTela(aberta, d.turno, opcoes.exigirTurno);
   if (!aberta || aberta.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Não há caixa aberto para fechar.");
   // Não fecha com conta pela metade sem tratamento (RC-13 §5): receber o resto, estornar ou registrar a pendência.
   const metade = await contasPelaMetade(db, aberta.id);

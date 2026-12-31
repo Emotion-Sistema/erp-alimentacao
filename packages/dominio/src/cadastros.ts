@@ -71,6 +71,9 @@ export const dadosFornecedor = z.object({
   telefone: textoOpcional(30),
   email: textoOpcional(200).refine((v) => v === null || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "E-mail inválido."),
   prazoEntregaDias: z.number().int().min(0).max(90, "Prazo de 0 a 90 dias.").nullish().transform((v) => v ?? null),
+  // O prazo de pagamento combinado com o fornecedor (migração 0231; D37): a compra sem "Vence em" vence esse prazo depois da
+  // entrada. Nulo: sem prazo (a conta nasce com 30 dias e o financeiro confere). Sem o campo (quem não o manda), fica como está.
+  prazoPagamentoDias: z.number({ error: "O prazo de pagamento é um número de dias (0 a 180)." }).int("O prazo de pagamento é um número inteiro de dias.").min(0, "Prazo de pagamento de 0 a 180 dias.").max(180, "Prazo de pagamento de 0 a 180 dias.").nullable().optional(),
   observacao: textoOpcional(500),
   endereco: textoOpcional(300),
   ativo: z.boolean().default(true),
@@ -145,6 +148,8 @@ export type Fornecedor = {
   telefone: string | null;
   email: string | null;
   prazoEntregaDias: number | null;
+  /** O prazo de pagamento combinado (dias depois da entrada; migração 0231). */
+  prazoPagamentoDias: number | null;
   observacao: string | null;
   endereco: string | null;
   ativo: boolean;
@@ -158,6 +163,7 @@ const colunasFornecedor = [
   "telefone",
   "email",
   "prazo_entrega_dias as prazoEntregaDias",
+  "prazo_pagamento_dias as prazoPagamentoDias",
   "observacao",
   "endereco",
   "ativo",
@@ -185,6 +191,8 @@ export async function salvarFornecedor(db: Banco, ator: Ator | null, dados: unkn
     telefone: d.telefone,
     email: d.email,
     prazo_entrega_dias: d.prazoEntregaDias,
+    // Sem o campo: na criação, sem prazo; na mudança, fica como está.
+    ...(d.prazoPagamentoDias === undefined ? (d.id ? {} : { prazo_pagamento_dias: null }) : { prazo_pagamento_dias: d.prazoPagamentoDias }),
     observacao: d.observacao,
     endereco: d.endereco,
     ativo: d.ativo,

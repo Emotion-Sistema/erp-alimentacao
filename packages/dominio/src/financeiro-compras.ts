@@ -7,7 +7,10 @@
  *   nasce "a aprovar", com uma parcela:
  *   - o valor é o dinheiro informado (`estoque_entrada_item_informado`, ou o da correção de custo mais nova do item); com linhas
  *     sem custo, a conta nasce com a soma do que foi informado e o financeiro é avisado ("valor incompleto"; D41);
- *   - o vencimento é o que quem deu a entrada informou ou, sem ele, 30 dias depois da entrada (D37);
+ *   - o vencimento é o que quem deu a entrada informou ("Vence em", vale acima de tudo) ou, sem ele, o prazo de pagamento
+ *     combinado com o fornecedor (o campo do cadastro dele, migração 0231) depois da entrada; o fornecedor sem prazo cadastrado
+ *     continua com 30 dias, e a conta nasce com um aviso ao financeiro para conferir o vencimento (D37, atualizada pela
+ *     resposta do responsável de 31/12/2026: "É possível isso ser manual? Daí combina direto com cada fornecedor.");
  *   - a competência é o mês da nota (se for de 2020 em diante e até 10 anos à frente) ou o da entrada;
  *   - a categoria é "Comida e ingredientes" (D38); o fornecedor, se ainda ativo; "quem lançou" é quem deu a entrada (H12).
  * - **Os acertos (um por movimento, `fin_conta_pagar_compra_acerto`):**
@@ -18,6 +21,12 @@
  *     já tem pagamento gera aviso ao financeiro (D39).
  * - **A fila** (2ª rodada da revisão do PR 768, B1): só a entrada com algum dinheiro informado (na entrada ou numa correção de
  *   custo) entra; a compra só com custo estimado não ocupa lugar (a que receber custo depois entra).
+ * - **A compra sem valor** (D41, atualizada pela resposta do responsável de 31/12/2026: "Pode gerar aviso."): a entrada com
+ *   fornecedor e sem nenhum custo informado continua sem virar conta, e gera UM aviso por entrada ao financeiro e ao gerente,
+ *   que consegue informar o custo (marca `fin_compra_sem_valor_aviso`, migração 0231; revisão do PR 789, L1 e L5), que sai
+ *   sozinho quando o custo é informado e a conta nasce. O texto pede o custo na entrada e diz para NÃO lançar à mão (a conta
+ *   entraria em dobro quando o custo chegasse). O custo informado como R$ 0,00 (bonificação, brinde) não avisa nem vira conta
+ *   (L4).
  * - **A entrada (ou o acerto) que falha** (revisão do PR 768, B1; 2ª rodada, L1 a L4): cada falha fica registrada
  *   (`fin_compra_tentativa`, com o erro técnico) e vai para o fim da fila; a 2ª tentativa só 30 minutos depois da 1ª falha e a
  *   3ª só 2 horas depois da 2ª; no máximo uma falha contada por volta. Depois de 3, sai da fila e o financeiro é avisado uma vez
@@ -45,7 +54,10 @@ export const TENTATIVAS_DA_COMPRA = 3;
 export const HORAS_PARA_AVISAR_A_COMPRA = 24;
 /** Quanto esperar antes de tentar de novo, depois da 1ª e da 2ª falha (2ª rodada da revisão do PR 768, L1). */
 export const ESPERA_DEPOIS_DA_FALHA_MINUTOS = [30, 120] as const;
-/** Sem "Vence em", a conta vence tantos dias depois da entrada (D37, decisão do coordenador; a confirmar com o responsável). */
+/**
+ * Sem "Vence em" e sem prazo de pagamento cadastrado no fornecedor, a conta vence tantos dias depois da entrada, e o financeiro é
+ * avisado para conferir (D37, atualizada em 31/12/2026).
+ */
 export const DIAS_PARA_VENCER_SEM_DATA = 30;
 export const TIPO_DO_AVISO_DA_COMPRA = {
   desfeita: "fin.conta_pagar.compra_desfeita",
@@ -53,6 +65,8 @@ export const TIPO_DO_AVISO_DA_COMPRA = {
   incompleta: "fin.conta_pagar.compra_incompleta",
   falhou: "fin.conta_pagar.compra_falhou",
   demorando: "fin.conta_pagar.compra_demorando",
+  sem_prazo: "fin.conta_pagar.compra_sem_prazo",
+  sem_valor: "fin.conta_pagar.compra_sem_valor",
 } as const;
 /**
  * Quem recebe os avisos da compra (D45): os sócios, o administrador, o financeiro e o programador, os mesmos do aviso de
@@ -127,10 +141,50 @@ const falhasDo = (movimento: unknown, agora: unknown) => sql<{ n: number; pronto
       AND (count(*) = 0 OR max(t.em) <= ${agora}::timestamptz - make_interval(mins => CASE count(*) WHEN 1 THEN ${ESPERA_DEPOIS_DA_FALHA_MINUTOS[0]}::int ELSE ${ESPERA_DEPOIS_DA_FALHA_MINUTOS[1]}::int END)) AS pronto
   FROM fin_compra_tentativa t WHERE t.movimento_id = ${movimento})`;
 
-type Entrada = { id: string; autor_id: number; fornecedor_id: number | null; fornecedor: string | null; nota_numero: string | null; competencia: string; vencimento: string; compra: string; unidade_id: number };
+type Entrada = {
+  id: string;
+  autor_id: number;
+  fornecedor_id: number | null;
+  fornecedor: string | null;
+  nota_numero: string | null;
+  competencia: string;
+  vencimento: string;
+  /** De onde veio o vencimento: o "Vence em" da entrada, o prazo do fornecedor ou os 30 dias (sem prazo cadastrado). */
+  vencimento_de: "entrada" | "fornecedor" | "padrao";
+  prazo_dias: number | null;
+  /** O dia da entrada, no fuso da loja (DD/MM/AAAA). */
+  dia: string;
+  compra: string;
+  unidade_id: number;
+};
 
-const avisar = (trx: Banco, unidadeId: number, tipo: keyof typeof TIPO_DO_AVISO_DA_COMPRA, texto: string, dados: Record<string, unknown>) =>
-  criarAlerta(trx, { unidadeId, paraCargos: CARGOS_DO_AVISO_DA_COMPRA, tipo: TIPO_DO_AVISO_DA_COMPRA[tipo], prioridade: "urgente", texto, dados });
+/**
+ * O texto do aviso "confira o vencimento" (fornecedor sem prazo cadastrado; revisão do PR 789, L3): cita a conta (o número que a
+ * lista mostra) e a compra; não manda lançar nada (a conta já existe).
+ */
+export const textoDaCompraSemPrazo = (contaId: number, fornecedor: string, dia: string) =>
+  `Confira o vencimento da conta nº ${contaId} (compra de ${textoDaConta(fornecedor, 120)} em ${dia}): o fornecedor não tem prazo cadastrado. Mude o vencimento desta conta, se precisar, e cadastre o prazo no fornecedor para as próximas.`;
+/**
+ * O texto do aviso da compra sem valor (revisão do PR 789, L1): pede o custo NA ENTRADA e diz para não lançar à mão (a conta
+ * entraria em dobro quando o custo chegasse). Sem valor nenhum: o gerente também recebe.
+ */
+export const textoDaCompraSemValor = (fornecedor: string, dia: string) =>
+  `A compra de ${textoDaConta(fornecedor, 120)} em ${dia} entrou sem valor e não virou conta a pagar. Peça ao gerente ou ao administrador para informar o custo na entrada. Não lance a conta à mão: ela nasce sozinha quando o custo for informado.`;
+/**
+ * Quem recebe o aviso da compra sem valor (revisão do PR 789, L5): os do D45 e o gerente da loja, que dá a entrada e consegue
+ * informar o custo (ele não vê o financeiro: o botão do aviso leva às compras do estoque).
+ */
+export const CARGOS_DO_AVISO_SEM_VALOR = [...CARGOS_DO_AVISO_DA_COMPRA, "gerente"] as const;
+
+const avisar = (
+  trx: Banco,
+  unidadeId: number,
+  tipo: keyof typeof TIPO_DO_AVISO_DA_COMPRA,
+  texto: string,
+  dados: Record<string, unknown>,
+  prioridade: "urgente" | "normal" = "urgente",
+  paraCargos: readonly (typeof CARGOS_DO_AVISO_SEM_VALOR)[number][] = CARGOS_DO_AVISO_DA_COMPRA,
+) => criarAlerta(trx, { unidadeId, paraCargos, tipo: TIPO_DO_AVISO_DA_COMPRA[tipo], prioridade, texto, dados });
 
 /** A conta de uma entrada (dentro da trava da entrada). Devolve se criou. */
 async function criarContaDaCompra(trx: Banco, movimentoId: string): Promise<boolean> {
@@ -141,7 +195,10 @@ async function criarContaDaCompra(trx: Banco, movimentoId: string): Promise<bool
         to_char(CASE
           WHEN m.nota_data >= date '2020-01-01' AND m.nota_data <= ((m.criado_em AT TIME ZONE u.fuso_horario)::date + interval '10 years')
           THEN date_trunc('month', m.nota_data) ELSE date_trunc('month', (m.criado_em AT TIME ZONE u.fuso_horario)::date) END, 'YYYY-MM-DD') AS competencia,
-        to_char(coalesce(v.vence_em, (m.criado_em AT TIME ZONE u.fuso_horario)::date + ${DIAS_PARA_VENCER_SEM_DATA}::int), 'YYYY-MM-DD') AS vencimento,
+        -- O "Vence em" da entrada vale acima de tudo; depois, o prazo combinado com o fornecedor; sem ele, 30 dias (D37).
+        to_char(coalesce(v.vence_em, (m.criado_em AT TIME ZONE u.fuso_horario)::date + coalesce(f.prazo_pagamento_dias, ${DIAS_PARA_VENCER_SEM_DATA}::int)), 'YYYY-MM-DD') AS vencimento,
+        CASE WHEN v.vence_em IS NOT NULL THEN 'entrada' WHEN f.prazo_pagamento_dias IS NOT NULL THEN 'fornecedor' ELSE 'padrao' END AS vencimento_de,
+        f.prazo_pagamento_dias AS prazo_dias, to_char((m.criado_em AT TIME ZONE u.fuso_horario)::date, 'DD/MM/YYYY') AS dia,
         ${compraSql(movimentoId)} AS compra
       FROM estoque_movimento m
       JOIN fornecedor f ON f.id = m.fornecedor_id
@@ -193,8 +250,19 @@ async function criarContaDaCompra(trx: Banco, movimentoId: string): Promise<bool
       competencia: e.competencia.slice(0, 7),
       valorCentavos: valor,
       parcelas: [{ vencimento: e.vencimento, valorCentavos: valor, boleto: false }],
+      vencimentoDe: e.vencimento_de,
+      prazoDoFornecedorDias: e.prazo_dias,
     },
   });
+  // Sem "Vence em" e sem prazo cadastrado no fornecedor (D37): a conta nasce com os 30 dias e o financeiro confere o vencimento.
+  if (e.vencimento_de === "padrao") {
+    const avisoId = await avisar(trx, e.unidade_id, "sem_prazo", textoDaCompraSemPrazo(contaId, e.fornecedor ?? "fornecedor", e.dia), {
+      contaId,
+      entradaId: movimentoId,
+      vencimento: e.vencimento,
+    }, "normal");
+    await sql`INSERT INTO fin_compra_sem_prazo_aviso (conta_id, aviso_id) VALUES (${contaId}, ${avisoId}::bigint)`.execute(trx);
+  }
   // Valor só de parte das linhas (L1): a conta nasce com o informado e o financeiro confere o resto.
   if (compra.sem_custo > 0)
     await avisar(
@@ -421,13 +489,61 @@ async function avisarComprasDemorando(db: Banco, agora: unknown): Promise<number
 }
 
 /**
+ * A compra com fornecedor e SEM nenhum custo informado (só o estimado; D41 atualizada em 31/12/2026): não vira conta, e o
+ * financeiro recebe UM aviso por entrada (sob a trava da entrada; a marca `fin_compra_sem_valor_aviso` é gravada na mesma
+ * transação). Só as entradas dadas desde que o financeiro começou (`fin_compra_inicio`), não desfeitas e sem conta. O aviso sai
+ * sozinho quando o custo é informado e a conta nasce (`fin_compra_sem_valor_resolvido_em`, 0231). Devolve quantas avisou.
+ */
+/**
+ * Nenhum custo informado na entrada: valor zero e TODAS as linhas sem custo (nem na entrada nem numa correção de custo). O custo
+ * informado como R$ 0,00 (bonificação, brinde; revisão do PR 789, L4) não entra: não avisa e não vira conta.
+ */
+const nenhumCustoInformado = (entrada: unknown) => sql<boolean>`(SELECT (c->>'valor')::bigint = 0 AND (c->>'sem_custo')::int = (c->>'linhas')::int
+  FROM (SELECT (${compraSql(entrada)})::json AS c) x)`;
+
+async function avisarComprasSemValor(db: Banco): Promise<number> {
+  const semValor = (
+    await sql<{ id: string }>`
+      SELECT m.id::text AS id FROM estoque_movimento m CROSS JOIN fin_compra_inicio i
+      WHERE m.tipo = 'entrada' AND m.fornecedor_id IS NOT NULL AND m.criado_em >= i.desde
+        AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_compra c WHERE c.movimento_id = m.id)
+        AND NOT EXISTS (SELECT 1 FROM estoque_movimento x WHERE x.estorno_de = m.id)
+        AND NOT EXISTS (SELECT 1 FROM fin_compra_sem_valor_aviso f WHERE f.movimento_id = m.id)
+        AND ${nenhumCustoInformado(sql`m.id`)}
+      ORDER BY m.id LIMIT ${COMPRAS_POR_VOLTA}`.execute(db)
+  ).rows;
+  let avisadas = 0;
+  for (const a of semValor)
+    avisadas += await db.transaction().execute(async (trx) => {
+      // A mesma trava da entrada que a conta usa: o custo informado ao mesmo tempo dá a conta OU o aviso (e o aviso sai sozinho).
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_compra:${a.id}`}))`.execute(trx);
+      const e = (
+        await sql<{ unidade_id: number; fornecedor: string | null; dia: string }>`
+          SELECT u.id AS unidade_id, fo.nome AS fornecedor, to_char((m.criado_em AT TIME ZONE u.fuso_horario)::date, 'DD/MM/YYYY') AS dia
+          FROM estoque_movimento m CROSS JOIN LATERAL (SELECT id, fuso_horario FROM unidade ORDER BY id LIMIT 1) u
+          LEFT JOIN fornecedor fo ON fo.id = m.fornecedor_id
+          WHERE m.id = ${a.id}::bigint
+            AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_compra c WHERE c.movimento_id = m.id)
+            AND NOT EXISTS (SELECT 1 FROM estoque_movimento x WHERE x.estorno_de = m.id)
+            AND NOT EXISTS (SELECT 1 FROM fin_compra_sem_valor_aviso f WHERE f.movimento_id = m.id)
+            AND ${nenhumCustoInformado(sql`m.id`)}`.execute(trx)
+      ).rows[0];
+      if (!e) return 0;
+      const avisoId = await avisar(trx, e.unidade_id, "sem_valor", textoDaCompraSemValor(e.fornecedor ?? "fornecedor", e.dia), { entradaId: a.id }, "normal", CARGOS_DO_AVISO_SEM_VALOR);
+      await sql`INSERT INTO fin_compra_sem_valor_aviso (movimento_id, aviso_id) VALUES (${a.id}::bigint, ${avisoId}::bigint)`.execute(trx);
+      return 1;
+    });
+  return avisadas;
+}
+
+/**
  * Uma volta. `agora` (só para os testes) é o instante da volta para a espera entre as tentativas; sem ele, o relógio do banco.
  */
 export async function lancarComprasRecebidas(
   db: Banco,
   opcoes: { agora?: Date } = {},
-): Promise<{ criadas: number; canceladas: number; versoes: number; avisos: number; falhas: number; passageiras: number; atrasadas: number }> {
-  const feitos = { criadas: 0, canceladas: 0, versoes: 0, avisos: 0, falhas: 0, passageiras: 0, atrasadas: 0 };
+): Promise<{ criadas: number; canceladas: number; versoes: number; avisos: number; falhas: number; passageiras: number; atrasadas: number; semValor: number }> {
+  const feitos = { criadas: 0, canceladas: 0, versoes: 0, avisos: 0, falhas: 0, passageiras: 0, atrasadas: 0, semValor: 0 };
   const erros = new ItensComErro();
   const agora = sql`coalesce(${opcoes.agora ? opcoes.agora.toISOString() : null}::timestamptz, clock_timestamp())`;
   /** A falha passageira não conta (L1); a outra é registrada. */
@@ -479,6 +595,10 @@ export async function lancarComprasRecebidas(
   // A compra com valor há mais de 24 horas sem conta: o financeiro é avisado, seja qual for o erro, e ela continua na fila (B1).
   await erros.tentar("compras atrasadas", async () => {
     feitos.atrasadas = await avisarComprasDemorando(db, agora);
+  });
+  // A compra com fornecedor e sem nenhum custo: um aviso por entrada (D41 atualizada).
+  await erros.tentar("compras sem valor", async () => {
+    feitos.semValor = await avisarComprasSemValor(db);
   });
   erros.conferir();
   return feitos;

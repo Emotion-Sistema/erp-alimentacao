@@ -65,6 +65,10 @@ describe("pendências das contas a pagar (B1)", () => {
     p.guardar(7, alvoDePagar(1, 1), "versao", { valor: "1,00" });
     expect(p.responder(7, alvoDePagar(1, 1), "versao", 409, "versao_mudou")).toBe("recusada");
     expect(p.ler(7, alvoDePagar(1, 1))).toBeNull();
+    // A taxa do cartão já cadastrada (E30 PR 12): nada entrou, a pendência sai.
+    p.guardar(7, "taxas:cadastrar", "taxa", { empresa: "Exemplo" });
+    expect(p.responder(7, "taxas:cadastrar", "taxa", 409, "ja_cadastrada")).toBe("recusada");
+    expect(p.ler(7, "taxas:cadastrar")).toBeNull();
     // A mesma chave enviada duas vezes: um envio anterior pode ter entrado; a recusa não apaga.
     p.guardar(7, alvoDePagar(1, 1), "dois", { valor: "1,00" });
     p.guardar(7, alvoDePagar(1, 1), "dois", { valor: "1,00" });
