@@ -24,6 +24,7 @@ import { BuscaGeral } from "./BuscaGeral";
 import { Retiradas } from "./Retiradas";
 import { ChamadosDaMesa } from "./ChamadosDaMesa";
 import { BotaoSair } from "./BotaoSair";
+import { LimparPendenciasDeOutros } from "./LimparPendenciasDeOutros";
 import { BotaoTelaCheia } from "./BotaoTelaCheia";
 import { BotaoDaLetra, BotaoDoTema } from "./Preferencias";
 import { minhasPreferencias } from "./preferencias-servidor";
@@ -132,6 +133,8 @@ export async function Casca({
       data-aparelho={aplicativo?.aparelho ?? "computador"}
       data-app={aplicativo?.codigo}
     >
+      {/* As pendências de envio de outro operador saem da aba (L3 da revisão do PR 818). */}
+      <LimparPendenciasDeOutros usuarioId={ator.usuarioId} />
       {agrupado ? (
         <MenuDaGestao
           grupos={grupos.map((g) => ({ codigo: g.codigo, nome: g.nome, icone: g.icone, itens: g.itens.map((i) => ({ caminho: i.caminho, texto: i.texto, icone: i.icone, curto: i.curto })) }))}

@@ -1627,7 +1627,11 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   valor previsto mudou depois da conciliação; confira a taxa cadastrada." (D168 ajustada).
 - **L2:** para quem não é sócio, a ajuda do tipo de uma entrada não fala do aporte: "Se não reconhecer esta entrada, peça a um sócio
   para conferir."
-- **L3 (num PR à parte, no arquivo comum das pendências):** ao entrar, apagam-se as pendências de outro operador na aba.
+- **L3 (PR à parte, `fix/pendencias-de-outro-operador`, no arquivo comum das pendências):** as pendências de envio guardadas na aba
+  por outro operador são apagadas ao entrar (a Casca chama `limparDeOutros` em toda tela) e a cada leitura ou gravação de
+  pendência (o operador da aba mudou). Vale para todas as telas do financeiro e para a do Movimento dos sócios, que usam o mesmo
+  cofre (`pendencias-das-contas.ts`). As do próprio operador ficam, também depois de recarregar a página e de entrar de novo com a
+  sessão vencida (o 401 guarda a pendência). Teste de tela: `pendencias-de-outro-operador.spec.ts`.
 - **L4:** o aviso do "confirmar os exatos" que pode ter entrado sai quando a leitura não mostra mais nenhum par daquele lote livre e
   exato (os que entraram ficam em vigor; os que o servidor pulou deixam de ser confirmáveis).
 - **L5:** os itens que só aguardam o próximo extrato ficam fora do número de Divergências (o do topo e o da aba); continuam
