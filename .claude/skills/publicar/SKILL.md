@@ -144,6 +144,10 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    mesma receita da 0215 (o `.down.sql` como `erp_dono` e a linha da versão apagada de `migracao_aplicada`, numa transação
    só), trocando o arquivo por `0222_loja_vinculo_so_do_proprio.down.sql` (do commit do PR da S8b) e a versão por `'0222'`. O
    `pnpm banco:reverter` e o `migrar` antigo não servem. A volta reabre o furo: suba a loja nova de novo assim que der.
+   **Ordem da 0226 (Segurança S8d; decisão 0059, adendo S8d): a loja NOVA sobe JUNTO com a migração.** Com a 0226 no banco,
+   a loja antiga não sai da conta nem entra em outra conta no mesmo aparelho (ela encerra a sessão sem o segredo na transação
+   e o banco recusa; nada é gravado). Se a loja voltar para a versão antiga, desfaça só a 0226 à mão, com a mesma receita da
+   0215, trocando o arquivo por `0226_loja_sessao_so_com_o_segredo.down.sql` (do commit do PR da S8d) e a versão por `'0226'`.
 6. **Registrar:** versão publicada, data, o que entrou e o resultado em
    `cerebro/00-estado-atual.md` e no diário.
 
