@@ -1,5 +1,5 @@
 /**
- * O resumo do dia das contas a pagar (E30; decisão 0079, D71 a D74; resposta do responsável de 31/12/2026: "Um aviso para cada
+ * O resumo do dia das contas a pagar (E30; decisão 0079, D86 a D89; resposta do responsável de 31/12/2026: "Um aviso para cada
  * e um aviso com resumo."; migração 0230), contra PostgreSQL real, com o worker e a gestão nos papéis de verdade (`erp_worker` e
  * `erp_app`) e só dados fictícios. Cada caso num banco só dele: o resumo conta TODAS as contas da loja, e as dos outros
  * arquivos (e dos outros casos) mudariam as contas.

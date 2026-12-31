@@ -1,5 +1,5 @@
 /**
- * Migração 0230 (o resumo do dia das contas a pagar; E30, decisão 0079, D71 a D74), com o executor de verdade, num banco só deste
+ * Migração 0230 (o resumo do dia das contas a pagar; E30, decisão 0079, D86 a D89), com o executor de verdade, num banco só deste
  * arquivo, apagado no fim. Ida e volta sem dados, com a volta EXATA (o retrato do banco inteiro igual ao de antes); um resumo por
  * loja por dia (a chave) e um por aviso; os CHECK; nada muda nem se apaga; só o worker grava (por coluna, sem a hora) e a gestão
  * só lê; as pendências do dia; a volta recusada com resumo registrado (também com um gravado ao mesmo tempo). Só dados fictícios.

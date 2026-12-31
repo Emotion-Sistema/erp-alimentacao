@@ -385,7 +385,7 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   (exige `financeiro.ver`). L4: `lock_timeout` de 5 s na ida da 0205. L5: o aviso vale até o fim do dia da loja.
 - L6 (fica como está): um aviso por conta, como pede o H23; o coordenador pergunta ao responsável se ele prefere um resumo.
   **Respondido pelo responsável em 31/12/2026: "Um aviso para cada e um aviso com resumo."** O aviso de cada conta continua e
-  entra o resumo do dia (adendo do resumo das contas a pagar, D71 a D74, migração 0230).
+  entra o resumo do dia (adendo do resumo das contas a pagar, D86 a D89, migração 0230).
 - Terceira rodada (N1 a N5): a versão nova só resolve o aviso se a parcela avisada mudou de vencimento ou de valor (mudar só
   o texto não resolve); o pagamento resolve por comparação de valores (o que falta agora na parcela, na versão avisada, menor
   que o `falta_centavos` da marca), não por horário: o pagamento gravado no mesmo instante do aviso conta, e o estorno faz o
@@ -907,14 +907,15 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   `financeiro.ver`; o gerente que não é sócio não vê).
 
 ### Hipóteses deste adendo (escolhas do construtor; aguardam o "ok" do coordenador e do responsável)
-- **D71. Como conta:** a conta com uma parcela atrasada e outra vencendo hoje conta UMA vez, como atrasada (a ordem da D35). O
+As D71 a D85 são do PR 11 (taxas e valores a receber, PR 785, aberto ao mesmo tempo); este adendo segue da D86.
+- **D86. Como conta:** a conta com uma parcela atrasada e outra vencendo hoje conta UMA vez, como atrasada (a ordem da D35). O
   total que falta leva só as parcelas atrasadas e as que vencem hoje (as que ainda vão vencer, inclusive amanhã, ficam de fora).
   A conta a aprovar conta igual (o aviso dela já diz que falta a aprovação; o resumo não repete).
-- **D72. Quando sai:** na primeira volta do dia em que houver alguma atrasada ou vencendo hoje (normalmente à 0h20, a primeira volta
+- **D87. Quando sai:** na primeira volta do dia em que houver alguma atrasada ou vencendo hoje (normalmente à 0h20, a primeira volta
   do dia da loja). Se nessa hora não houver nenhuma e aparecer uma depois (uma conta lançada já atrasada), o resumo sai na volta
   seguinte; depois, não sai outro naquele dia, nem com uma conta a mais (a conta nova tem o seu próprio aviso).
-- **D73. Prioridade urgente**, como os avisos das contas atrasadas e de hoje que ele resume (fica entre os primeiros da central).
-- **D74. "Não resta nenhuma"** é conferido na hora em que a central é lida (não é uma foto): uma conta que fica atrasada no mesmo dia
+- **D88. Prioridade urgente**, como os avisos das contas atrasadas e de hoje que ele resume (fica entre os primeiros da central).
+- **D89. "Não resta nenhuma"** é conferido na hora em que a central é lida (não é uma foto): uma conta que fica atrasada no mesmo dia
   depois do resumo também o mantém em aberto. A hora mostrada como "resolvido" é a do último pagamento, cancelamento, versão nova
   ou aporte da loja (ou a do resumo, se for depois).
 
