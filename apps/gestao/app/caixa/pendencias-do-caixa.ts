@@ -8,11 +8,11 @@
  * recarregar a página (F5), não o perdem. Só o conteúdo do lançamento (valor, motivo, envelope) e a chave; nunca a senha.
  * A janela do mesmo tipo, aberta de novo, volta com o MESMO conteúdo e a MESMA chave e avisa: com o mesmo conteúdo, o
  * servidor devolve o já gravado; com outro, recusa (409, o anterior já entrou) e a janela leva a fechar e conferir. Some
- * quando o servidor responde sobre a chave (2xx ou o 409 "ja_lancado"; outra recusa, que não seja 401 nem 409, só se a
- * chave foi enviada uma vez só). Uma por turno: outro operador na mesma aba tem as dele; a do turno que fechou é descartada quando o operador dele
+ * quando o servidor responde sobre a chave (2xx, o 409 "ja_lancado" ou o "ja_lancado_outro_turno"; outra recusa clara, que
+ * não seja 401 nem outro 409 (o "envelope_repetido" é recusa clara), só se a chave foi enviada uma vez só). Uma por turno: outro operador na mesma aba tem as dele; a do turno que fechou é descartada quando o operador dele
  * volta e o turno aparece fechado (o operador vem do servidor, na situação do caixa: com outro operador entrando em outra aba
  * do mesmo navegador, a tela de A recebe a situação de B e não apaga nada de A; e, vendo o operador mudar, avisa e não deixa
- * lançar). Só 2xx ou o 409 com o código "ja_lancado" apagam a pendência; os outros 409 não. Limites conhecidos: outro
+ * lançar; o servidor confere o turno que a tela manda e recusa com "turno_outro", que não apaga a pendência). Limites conhecidos: outro
  * aparelho; uma aba nova (fechar a aba e abrir de novo), porque o `sessionStorage` é da aba; e, na outra aba do mesmo
  * navegador, a pendência fica guardada, mas só volta a valer quando a pessoa entrar de novo nesta aba.
  */

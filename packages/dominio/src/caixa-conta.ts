@@ -17,7 +17,7 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
-import { autorizacaoDoCaixa, conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
+import { autorizacaoDoCaixa, conferirQuemAutoriza, conferirTurnoDaTela, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
 import { consumirAutorizacao } from "./caixa-autorizacao";
 import { chaveRepetida, contaAceitaDesconto, descontoCabeNoJaPago, ninguemPagouAMais } from "./caixa-conferencias";
 import { vigiarDescontoOuEstorno } from "./caixa-vigia";
@@ -904,6 +904,8 @@ const esquemaReceber = z
       .refine((v) => !/\p{Cc}/u.test(v), "Nome de quem paga inválido.")
       .optional(),
     chave,
+    // O turno que a tela do caixa mostrava (revisão do PR 784, L2 e L3): outro turno aberto agora é recusado (`turno_outro`).
+    turno: id("Turno").optional(),
   })
   .strict()
   .superRefine((d, ctx) => {
@@ -918,9 +920,13 @@ const esquemaReceber = z
       ctx.addIssue({ code: "custom", message: "Conta do funcionário: o próprio funcionário digita o usuário e a senha dele." });
   });
 
-/** A sessão aberta do caixa na unidade (não se recebe sem caixa aberto). */
-export async function sessaoDoCaixa(db: Banco, quem: Ator & { unidadeId: number }): Promise<number> {
+/**
+ * A sessão aberta do caixa na unidade (não se recebe sem caixa aberto). `turnoDaTela`: o turno que a tela mostrava; outro
+ * turno aberto agora (outra pessoa entrou em outra aba, ou o turno mudou) é recusado com `turno_outro`.
+ */
+export async function sessaoDoCaixa(db: Banco, quem: Ator & { unidadeId: number }, turnoDaTela?: number): Promise<number> {
   const s = await sessaoAbertaDe(db, quem.usuarioId);
+  conferirTurnoDaTela(s, turnoDaTela);
   if (!s || s.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Abra o caixa antes de receber (Início do turno).");
   return s.id;
 }
@@ -940,7 +946,7 @@ export async function receberPagamento(db: Banco, ator: Ator | null, dados: unkn
     await tentarFecharPedido(db, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
     return calcularConta(db, d.pedidoId);
   }
-  const sessaoId = await sessaoDoCaixa(db, quem);
+  const sessaoId = await sessaoDoCaixa(db, quem, d.turno);
   const funcionario = d.funcionario
     ? await identificarFuncionario(db, quem, { login: d.funcionario.login, senha: d.funcionario.senha }, { operacao: "conta_funcionario", pedidoId: d.pedidoId }, { codigo: d.funcionario.codigo })
     : null;

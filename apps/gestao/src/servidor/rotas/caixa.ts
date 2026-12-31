@@ -76,7 +76,9 @@ export const lancarNoCaixa = seguro(async (req) => json(await lancarMovimentoDoC
 export const fecharOCaixa = seguro(async (req) => {
   const a = await ator(req);
   const corpo = await corpoJsonLimitado(req, 4096, "Dados inválidos.");
-  const pix = await conferirPixAntesDeFechar(obterBanco(), a, obterProvedorPix());
+  // O turno da tela (aba antiga, revisão do PR 784): com outro turno, não pergunta ao banco pelos Pix; o fechamento recusa.
+  const turnoDaTela = corpo && typeof corpo === "object" && "turno" in corpo ? (corpo as { turno: unknown }).turno : undefined;
+  const pix = await conferirPixAntesDeFechar(obterBanco(), a, obterProvedorPix(), { turnoDaTela });
   const fim = await fecharCaixa(obterBanco(), a, corpo);
   // O banco não respondeu sobre algum Pix cancelado agora: a tela pede para perguntar ao cliente.
   return json({ ...fim, pixPagos: pix.pagos, ...(pix.semResposta > 0 && fim.pixCancelados > 0 ? { pixAviso: AVISO_SEM_RESPOSTA_DO_BANCO } : {}) });

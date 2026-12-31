@@ -174,7 +174,10 @@ describe("sangria e suprimento", () => {
     const alerta = (await sql<{ natureza: string }>`SELECT natureza FROM aviso WHERE tipo = 'caixa.sangria_alem' AND dados->>'sessaoId' = ${String(sessao)}`.execute(db)).rows;
     expect(alerta).toEqual([{ natureza: "alerta" }]);
     // Envelope repetido (mesmo número, maiúscula ou minúscula) é recusado.
-    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 1, motivo: "Teste", autorizacao: sup, envelope: num.toLowerCase(), chave: ch() }))).message).toMatch(/envelope já foi usado/);
+    const repetido = await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 1, motivo: "Teste", autorizacao: sup, envelope: num.toLowerCase(), chave: ch() }));
+    expect(repetido.message).toMatch(/envelope já foi usado/);
+    // Com o código explícito (revisão do PR 784, L1): recusa clara, nada entrou; a tela diz para usar outro envelope.
+    expect(repetido.dados).toEqual({ codigo: "envelope_repetido" });
     // Suprimento não tem envelope.
     await lancarMovimentoDoCaixa(db, caixa, { tipo: "suprimento", valorCentavos: 10000, motivo: "Troco", autorizacao: sup, chave: ch() });
     const d = { tipo: "sangria", valorCentavos: 3000, motivo: "Cofre", autorizacao: sup, envelope: env(), chave: ch() };
@@ -354,7 +357,10 @@ describe("concorrência, chaves e outra loja", () => {
     await lancarMovimentoDoCaixa(db, caixa, d);
     await fecharCaixa(db, caixa, { contado: { "1000": 3 }, deixado: { "1000": 3 }, chave: ch() });
     await abrir(caixa, t, { "1000": 3 });
-    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, d))).message).toMatch(/turno passado.*nada foi lançado neste/);
+    const passado = await erroDe(lancarMovimentoDoCaixa(db, caixa, d));
+    expect(passado.message).toMatch(/entrou no turno passado\. Confira o valor e lance de novo, se precisar/);
+    // O código próprio (revisão do PR 784, B1): a tela apaga a pendência e troca a chave (senão o operador ficaria preso).
+    expect(passado.dados).toEqual({ codigo: "ja_lancado_outro_turno" });
     expect((await situacaoDoCaixa(db, caixa)).sessao!.movimentos).toHaveLength(0);
     expect((await lancarMovimentoDoCaixa(db, caixa, { ...d, chave: ch() })).sessao!.movimentos).toHaveLength(1);
   });
@@ -391,6 +397,63 @@ describe("concorrência, chaves e outra loja", () => {
     await abrir(caixa, await novoTerminal(), { "5000": 1 });
     const e = await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 100, motivo: "Cofre", autorizacao: { login, senha: SENHA_DE_TESTE }, envelope: env(), chave: ch() }));
     expect(e.message).toMatch(/Só o supervisor ou o gerente desta loja/);
+  });
+});
+
+describe("o turno da tela (revisão do PR 784, L1 a L3)", () => {
+  /** O pedido de A sai com o login de B (B entrou em outra aba do mesmo navegador): o turno que vai é o da tela de A. */
+  it("sangria e suprimento com o turno de outra pessoa ou de outro turno: recusa com turno_outro, nada entra", async () => {
+    const [a, b] = [await novoCaixa(), await novoCaixa()];
+    const turnoDeA = (await abrir(a, await novoTerminal(), { "5000": 1 })).sessao!.id;
+    const d = { tipo: "suprimento", valorCentavos: 500, motivo: "Troco", autorizacao: sup, chave: ch(), turno: turnoDeA };
+    // B sem caixa: não é "Abra o caixa antes.", é o turno que não é dele.
+    const semCaixa = await erroDe(lancarMovimentoDoCaixa(db, b, d));
+    expect(semCaixa.codigo).toBe("conflito");
+    expect(semCaixa.dados).toEqual({ codigo: "turno_outro" });
+    expect(semCaixa.message).toMatch(/O caixa mudou desde que esta tela abriu/);
+    // B com o caixa dele aberto: também recusa (nada no caixa de B).
+    const turnoDeB = (await abrir(b, await novoTerminal(), { "5000": 1 })).sessao!.id;
+    expect((await erroDe(lancarMovimentoDoCaixa(db, b, d))).dados).toEqual({ codigo: "turno_outro" });
+    expect((await erroDe(lancarMovimentoDoCaixa(db, b, { ...d, tipo: "sangria", envelope: env() }))).dados).toEqual({ codigo: "turno_outro" });
+    expect((await situacaoDoCaixa(db, b)).sessao!.movimentos).toHaveLength(0);
+    // O turno certo entra; repetir com ele devolve o já lançado; sem turno (quem não manda), segue como antes.
+    expect((await lancarMovimentoDoCaixa(db, a, d)).sessao!.movimentos).toHaveLength(1);
+    expect((await lancarMovimentoDoCaixa(db, a, d)).repetido).toBe(true);
+    expect((await lancarMovimentoDoCaixa(db, b, { ...d, chave: ch(), turno: turnoDeB })).sessao!.movimentos).toHaveLength(1);
+    expect((await lancarMovimentoDoCaixa(db, b, { tipo: "suprimento", valorCentavos: 1, motivo: "Moeda", autorizacao: sup, chave: ch() })).sessao!.movimentos).toHaveLength(2);
+  });
+
+  it("L2: A com a janela de fechar aberta, B entra em outra aba e A confirma: recusado, o caixa de B não fecha com a contagem de A", async () => {
+    const [a, b] = [await novoCaixa(), await novoCaixa()];
+    const turnoDeA = (await abrir(a, await novoTerminal(), { "1000": 3 })).sessao!.id;
+    const contagemDeA = { contado: { "1000": 3 }, deixado: { "1000": 3 }, chave: ch(), turno: turnoDeA };
+    // B sem caixa: turno_outro (e não "Não há caixa aberto").
+    expect((await erroDe(fecharCaixa(db, b, contagemDeA))).dados).toEqual({ codigo: "turno_outro" });
+    const turnoDeB = (await abrir(b, await novoTerminal(), { "1000": 3 })).sessao!.id;
+    const recusa = await erroDe(fecharCaixa(db, b, contagemDeA));
+    expect(recusa.dados).toEqual({ codigo: "turno_outro" });
+    // Nada fechou: B e A seguem abertos, sem fechamento.
+    expect((await situacaoDoCaixa(db, b)).sessao!.id).toBe(turnoDeB);
+    expect((await situacaoDoCaixa(db, a)).sessao!.id).toBe(turnoDeA);
+    expect((await sql<{ n: string }>`SELECT count(*)::text AS n FROM caixa_fechamento WHERE sessao_id IN (${turnoDeA}, ${turnoDeB})`.execute(db)).rows[0]!.n).toBe("0");
+    // A fecha o dele; o toque duplo (o turno já fechado) devolve o mesmo fechamento, com o turno da tela.
+    const fim = await fecharCaixa(db, a, contagemDeA);
+    expect(fim.sessaoId).toBe(turnoDeA);
+    expect((await fecharCaixa(db, a, contagemDeA)).sessaoId).toBe(turnoDeA);
+    // Com A fechado e aberto de novo, a janela antiga (turno passado) não fecha o turno novo.
+    await abrir(a, await novoTerminal(), { "1000": 3 });
+    expect((await erroDe(fecharCaixa(db, a, { ...contagemDeA, chave: ch() }))).dados).toEqual({ codigo: "turno_outro" });
+  });
+
+  it("L1: o envelope já usado no fechamento também vem com envelope_repetido", async () => {
+    const caixa = await novoCaixa();
+    await abrir(caixa, await novoTerminal(), { "5000": 1 });
+    const num = env();
+    await lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 100, motivo: "Cofre", autorizacao: sup, envelope: num, chave: ch() });
+    const e = await erroDe(fecharCaixa(db, caixa, { contado: { "5000": 1 }, deixado: {}, envelope: num.toLowerCase(), chave: ch() }));
+    expect(e.message).toMatch(/envelope já foi usado/);
+    expect(e.dados).toEqual({ codigo: "envelope_repetido" });
+    expect((await situacaoDoCaixa(db, caixa)).sessao).not.toBeNull();
   });
 });
 

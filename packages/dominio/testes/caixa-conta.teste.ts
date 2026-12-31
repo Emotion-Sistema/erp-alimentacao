@@ -100,6 +100,24 @@ afterAll(async () => {
   await db.destroy();
 });
 
+describe("receber com o turno da tela (revisão do PR 784, L2 e L3)", () => {
+  it("o recebimento que sai com o login de B e o turno da tela de A é recusado com turno_outro; nada é pago", async () => {
+    const a = await novoCaixaAberto();
+    const b = await novoCaixaAberto();
+    const { pedidoId } = await pedidoEnviado([[1990, 1]]);
+    const d = { pedidoId, forma: "pix", valorCentavos: 1990, chave: ch(), turno: a.sessaoId };
+    const e = await erroDe(receberPagamento(db, b.ator, d));
+    expect(e.dados).toEqual({ codigo: "turno_outro" });
+    expect((await calcularConta(db, pedidoId)).saldoCentavos).toBe(1990);
+    expect((await sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n).toBe("0");
+    // Com o turno certo, recebe no caixa de A; o toque duplo cobra uma vez.
+    expect((await receberPagamento(db, a.ator, d)).saldoCentavos).toBe(0);
+    expect((await receberPagamento(db, a.ator, d)).saldoCentavos).toBe(0);
+    const pagos = (await sql<{ sessao_id: number }>`SELECT sessao_id FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`.execute(db)).rows;
+    expect(pagos).toEqual([{ sessao_id: a.sessaoId }]);
+  });
+});
+
 describe("receber e marcar Pago", () => {
   it("pagamento misto fecha no centavo, com troco; Pago + Entregue fecha o pedido", async () => {
     const { pedidoId, rodadaId } = await pedidoEnviado([[2990, 1], [1500, 2]]);
