@@ -360,6 +360,16 @@ export const PERMISSOES_DAS_TABELAS = `
         GRANT INSERT (lancamento_id, competencia, tipo, forma, bandeira, canal, quantidade, valor_centavos) ON fin_lancamento_linha TO erp_app, erp_worker;
         GRANT INSERT (tipo, pagamento_id, lancamento_id, forma, canal, valor_centavos) ON fin_lancamento_sem_caixa TO erp_worker;
       END IF;
+      -- As taxas do cartão e os valores a receber (migração 0229, E30 PR 11): as taxas só a gestão grava (o cadastro manual), por
+      -- coluna, sem o número nem a hora; o worker só lê. O valor a receber de cada venda e o previsto só o worker grava, por coluna,
+      -- sem o número nem a hora; a gestão só lê. O começo (fin_recebivel_inicio) ninguém grava.
+      IF to_regclass('public.fin_recebivel') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_taxa, fin_taxa_versao, fin_recebivel, fin_recebivel_previsto, fin_recebivel_inicio FROM erp_app, erp_worker;
+        GRANT INSERT (unidade_id, maquininha, forma, bandeira, criado_por) ON fin_taxa TO erp_app;
+        GRANT INSERT (taxa_id, versao, empresa, taxa_milesimos, prazo_dias, vigente_desde, motivo, chave, por) ON fin_taxa_versao TO erp_app;
+        GRANT INSERT (unidade_id, fato, fato_id, lancamento_id, maquininha, forma, bandeira, dia_da_venda, dia_do_fato, bruto_centavos) ON fin_recebivel TO erp_worker;
+        GRANT INSERT (recebivel_id, versao, taxa_id, taxa_versao, taxa_centavos, liquido_centavos, data_prevista, motivo) ON fin_recebivel_previsto TO erp_worker;
+      END IF;
       -- O movimento dos sócios (migração 0220, E30 PR 9): só a gestão grava, por coluna (sem o número nem a hora); o worker não
       -- grava e só lê qual conta o sócio pagou (só os sócios veem o movimento, resposta R6).
       IF to_regclass('public.fin_socio_movimento') IS NOT NULL THEN

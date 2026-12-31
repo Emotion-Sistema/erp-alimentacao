@@ -274,6 +274,11 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   // sem entrar. O sistema continua tentando (não há lançamento à mão); saem sozinhos quando o dia entra.
   "fin.sem_caixa.falhou": { icone: "recibo", titulo: "Online ou totem fora do Faturamento", comoSai: "mao", destinos: [FATURAMENTO] },
   "fin.sem_caixa.demorando": { icone: "recibo", titulo: "Online ou totem demorando a entrar no Faturamento", comoSai: "mao", destinos: [FATURAMENTO] },
+  // As vendas no cartão que não viraram valor a receber (E30 PR 11, migração 0229): 3 tentativas com erro, ou 24 horas sem
+  // entrar. O sistema continua tentando (não há valor a receber lançado à mão); saem sozinhos quando nada mais falta. Levam ao
+  // Faturamento, onde as vendas estão, até a tela de Valores a receber (PR 12).
+  "fin.recebivel.falhou": { icone: "recibo", titulo: "Cartão fora dos Valores a receber", comoSai: "mao", destinos: [FATURAMENTO] },
+  "fin.recebivel.demorando": { icone: "recibo", titulo: "Cartão demorando a entrar nos Valores a receber", comoSai: "mao", destinos: [FATURAMENTO] },
 };
 
 /** Tipos que só saem da lista com a ação feita ou com "Dar ciência" (o servidor recusa "Resolver"). */
