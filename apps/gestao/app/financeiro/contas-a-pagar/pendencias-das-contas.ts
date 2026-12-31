@@ -15,6 +15,10 @@
  *   Resposta atrasada de um envio antigo não apaga a pendência nova (confere a chave). A pessoa também pode descartar o envio
  *   (botão "Descartar este envio", com confirmação).
  * - Toda leitura e gravação vai ao `sessionStorage` na hora; a memória (`reserva`) é só para quando o navegador não deixa guardar.
+ * - **Só as do operador da aba** (L3 da revisão do PR 818): quando outro operador entra na mesma aba (ao entrar, a Casca chama
+ *   `limparDeOutros`; e a cada leitura ou gravação daqui), as pendências de quem saiu são apagadas do `sessionStorage` e da
+ *   reserva: nada de uma pessoa (descrições, valores, motivos) fica guardado para a próxima. As do próprio operador continuam
+ *   (também depois de recarregar a página ou de entrar de novo com a sessão vencida).
  * Limites conhecidos: outra aba e outro aparelho não as veem (o `sessionStorage` é da aba).
  */
 export type Pendencia<T> = {
@@ -70,13 +74,33 @@ function nomesGuardados(): string[] {
   );
 }
 
+/** O operador dono de uma pendência guardada (o número logo depois do prefixo), ou nulo se o nome não é desse jeito. */
+const operadorDo = (nome: string): number | null => {
+  const m = /^(\d+):/.exec(nome.slice(PREFIXO.length));
+  return m ? Number(m[1]) : null;
+};
+
+/** Apaga as pendências de qualquer outro operador (L3 da revisão do PR 818). Devolve quantas saíram. */
+function limparDeOutros(usuarioId: number): number {
+  let saiu = 0;
+  for (const nome of nomesGuardados())
+    if (operadorDo(nome) !== usuarioId) {
+      gravarTexto(nome, null);
+      saiu++;
+    }
+  return saiu;
+}
+
 export const alvoDeLancar = "lancar";
 export const alvoDeMudar = (contaId: number) => `mudar:${contaId}`;
 export const alvoDePagar = (contaId: number, parcela: number) =>
   `pagar:${contaId}:${parcela}`;
 
 export const pendenciasDasContas = {
+  /** Ao entrar (a Casca chama) e quando o operador da aba muda: as pendências de outro operador saem. */
+  limparDeOutros,
   ler<T>(usuarioId: number, alvo: string): Pendencia<T> | null {
+    limparDeOutros(usuarioId);
     try {
       const p = JSON.parse(
         lerTexto(nomeDa(usuarioId, alvo)) ?? "null",
@@ -90,6 +114,7 @@ export const pendenciasDasContas = {
   },
   /** Guarda ANTES de enviar. A mesma chave de novo conta mais um envio (fica a hora do primeiro). */
   guardar<T>(usuarioId: number, alvo: string, chave: string, campos: T): void {
+    limparDeOutros(usuarioId);
     const antes = this.ler<T>(usuarioId, alvo);
     const p: Pendencia<T> =
       antes?.chave === chave
@@ -119,6 +144,7 @@ export const pendenciasDasContas = {
   },
   /** A primeira pendência cujo alvo começa com `prefixo` (ex.: os meses de uma despesa fixa), com o alvo dela. */
   doPrefixo<T>(usuarioId: number, prefixo: string): { alvo: string; pendencia: Pendencia<T> } | null {
+    limparDeOutros(usuarioId);
     const inicio = nomeDa(usuarioId, prefixo);
     for (const nome of nomesGuardados())
       if (nome.startsWith(inicio)) {
@@ -133,6 +159,7 @@ export const pendenciasDasContas = {
     usuarioId: number,
     contaId: number,
   ): { alvo: string; pendencia: Pendencia<T> } | null {
+    limparDeOutros(usuarioId);
     const inicio = nomeDa(usuarioId, `pagar:${contaId}:`);
     for (const nome of nomesGuardados())
       if (nome.startsWith(inicio)) {

@@ -2,7 +2,7 @@
  * As pendências das contas a pagar (`apps/gestao/app/financeiro/contas-a-pagar/pendencias-das-contas.ts`; revisão do PR 748, B1):
  * guardadas antes de enviar, somem só com 2xx ou 409 da MESMA chave; 401, 5xx e a falta de resposta não apagam; uma por pessoa e
  * por alvo; o pagamento pendente da conta é achado de qualquer parcela; com o `sessionStorage` recusando gravar, a reserva em
- * memória vale. Só dados fictícios.
+ * memória vale; e só as do operador da aba ficam (outro operador que entra apaga as de quem saiu; L3 da revisão do PR 818). Só dados fictícios.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -93,10 +93,8 @@ describe("pendências das contas a pagar (B1)", () => {
     expect(p.ler(7, alvoDeMudar(3))).toMatchObject({ envios: 2, em });
   });
 
-  it("uma por pessoa e por alvo; o pagamento pendente da conta é achado de qualquer parcela", () => {
+  it("uma por alvo; o pagamento pendente da conta é achado de qualquer parcela", () => {
     p.guardar(7, alvoDePagar(10, 2), "pg", { valor: "400,00" });
-    expect(p.ler(8, alvoDePagar(10, 2))).toBeNull();
-    expect(p.doPagamento(8, 10)).toBeNull();
     expect(p.doPagamento(7, 11)).toBeNull();
     expect(p.doPagamento<{ valor: string }>(7, 10)).toMatchObject({
       alvo: "pagar:10:2",
@@ -104,6 +102,38 @@ describe("pendências das contas a pagar (B1)", () => {
     });
     // Conta 1 não confunde com a conta 10.
     expect(p.doPagamento(7, 1)).toBeNull();
+  });
+
+  it("só as do operador da aba (L3 da revisão do PR 818): outro operador que entra ou lê apaga as de quem saiu; as próprias ficam", () => {
+    p.guardar(7, alvoDePagar(10, 2), "pg", { valor: "400,00" });
+    p.guardar(7, alvoDeLancar, "l", { descricao: "Energia" });
+    // Ao entrar (a Casca chama): as do 7 saem do sessionStorage, as do 8 ficam.
+    p.guardar(8, alvoDeMudar(3), "m", { motivo: "x" });
+    expect([...armazenamento.dados.keys()].filter((k) => k.includes(":7:"))).toHaveLength(0);
+    expect(p.ler(8, alvoDeMudar(3))?.chave).toBe("m");
+    // O 7 volta à aba: ao guardar, as do 8 saem.
+    p.guardar(7, alvoDeLancar, "l2", { descricao: "Água" });
+    expect([...armazenamento.dados.keys()].filter((k) => k.includes(":8:"))).toHaveLength(0);
+    // `limparDeOutros` (a Casca, ao entrar) apaga e conta as de outro operador que estiverem na aba.
+    armazenamento.dados.set("erp-contas-a-pagar:8:mudar:4", JSON.stringify({ chave: "m2", campos: {}, em: 1, envios: 1 }));
+    expect(p.limparDeOutros(7)).toBe(1);
+    expect(p.ler(7, alvoDeLancar)?.chave).toBe("l2");
+    // Ler como outro operador (a tela de outra pessoa na mesma aba) também apaga, e não vê nada.
+    expect(p.ler(8, alvoDeLancar)).toBeNull();
+    expect(p.doPagamento(8, 10)).toBeNull();
+    expect(armazenamento.dados.size).toBe(0);
+    // Uma chave que não é das pendências não é tocada.
+    armazenamento.dados.set("outra-coisa", "1");
+    p.limparDeOutros(9);
+    expect(armazenamento.dados.get("outra-coisa")).toBe("1");
+  });
+
+  it("na reserva em memória (sessionStorage recusando gravar), as de outro operador também saem", () => {
+    armazenamento.recusarGravar = true;
+    p.guardar(7, alvoDeLancar, "r", { descricao: "Gás" });
+    expect(p.ler(7, alvoDeLancar)?.chave).toBe("r");
+    expect(p.limparDeOutros(8)).toBe(1);
+    expect(p.ler(7, alvoDeLancar)).toBeNull();
   });
 
   it("com o sessionStorage recusando gravar, a reserva em memória vale (e some com a resposta)", () => {
