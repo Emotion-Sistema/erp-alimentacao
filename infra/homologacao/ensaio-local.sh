@@ -573,6 +573,8 @@ fin_automatico_aviso:INSERT(alvo,aviso_id,origem,tipo)
 fin_automatico_tentativa:INSERT(alvo,erro,origem)
 fin_compra_demora_aviso:INSERT(aviso_id,movimento_id)
 fin_compra_falha_aviso:INSERT(aviso_id,movimento_id)
+fin_compra_sem_prazo_aviso:INSERT(aviso_id,conta_id)
+fin_compra_sem_valor_aviso:INSERT(aviso_id,movimento_id)
 fin_compra_tentativa:INSERT(erro,movimento_id)
 fin_conta_pagar:INSERT(criado_por,origem,unidade_id) UPDATE
 fin_conta_pagar_aprovacao:INSERT(conta_id,por,versao)
