@@ -1379,3 +1379,43 @@ função `loja_sessao_so_com_o_segredo`, SECURITY DEFINER com o caminho fixo; o 
 **Implantação.** Muda o código da loja junto: com a 0226 no banco, a loja antiga não consegue sair da conta nem entrar em outra
 conta no mesmo aparelho (o banco recusa; nada é gravado). A loja nova sobe junto com a migração; se a loja voltar para a versão
 antiga, desfaça só a 0226 à mão, com a receita da 0215 na skill `publicar`.
+
+## Adendo S8e (31/12/2026, migração 0227): a loja só grava em nome do próprio cliente
+
+**O furo, achado na revisão do PR 778 e provado em PostgreSQL real com o papel `erp_loja`** (cada um aceito antes; o teste do
+ataque fica vermelho com a regra desligada). A loja gravava, só pelo número, em nome de OUTRO cliente:
+- `cliente_aceite`: um consentimento (LGPD) que ele não deu (as alergias, as ofertas);
+- `cliente_evento`: um registro da conta dele que ele não fez;
+- `cliente_convenio_pedido`: um pedido de vínculo com convênio em nome dele;
+- `clube_ofertas_inscricao_fim`: o fim das ofertas no celular dele;
+- `loja_aviso_inscricao_fim`: o fim dos avisos do pedido dele.
+
+**A correção, a mesma regra da S8b** (função `loja_em_nome_do_proprio_cliente`, SECURITY DEFINER com o caminho fixo; um gatilho
+BEFORE INSERT em cada tabela, só para `erp_loja`):
+- a loja só grava estas linhas para a conta da sessão cujo segredo ela tem NESTA transação (`erp.loja_sessao`; a sessão vale,
+  ou terminou nesta transação, `encerrada_em = now()`);
+- o aviso do pedido tem dono pelo pedido: também vale o segredo do link dele nesta transação (`erp.loja_link`, da 0215). É assim
+  que o "Parar os avisos" da página do pedido funciona, também para o convidado.
+- As funções do banco que gravam essas linhas (entrar, o Clube, o descadastro das ofertas) rodam no papel do dono; o worker e a
+  gestão, em outro papel.
+- **Código:** o registro da conta (`evento`) e o aceite do Clube põem a sessão; sair deste aparelho e sair de todos fazem o fim
+  da sessão, o dos avisos e o registro numa transação só; o pedido de convênio, a cópia dos dados e parar as ofertas põem a
+  sessão; o "Parar os avisos" põe o link.
+
+**Testes** (`packages/dominio/testes/loja-em-nome-do-proprio-cliente.teste.ts`, papel real da loja):
+- o aceite (alergias, ofertas), o registro e o pedido de convênio de outra conta: recusados sem sessão e com a sessão de outra
+  conta;
+- o fim das ofertas de outro membro: recusado sem sessão e com a de outra conta;
+- o fim dos avisos do pedido de outro: recusado sem link, com o link de outro pedido, inventado e com uma sessão qualquer;
+- os caminhos de verdade: parar os avisos pelo link (convidado), parar as ofertas, mudar as alergias, pedir o convênio, baixar
+  a cópia, sair da conta.
+- `clube-membro.teste.ts`: o aceite de quem não é membro, gravado como dado de teste (o dono), não mais pela loja.
+- `packages/banco/testes/migracao-0227.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 9, vermelhas: sem a conferência; a sessão de qualquer conta; o link de
+qualquer pedido; o registro sem a sessão; o aceite do Clube sem a sessão; parar os avisos sem o link; parar as ofertas sem a
+sessão; o pedido de convênio sem a sessão; a cópia sem a sessão.
+
+**Implantação.** Muda o código da loja junto: com a 0227 no banco, a loja antiga não grava o registro da conta, os aceites do
+Clube nem o fim dos avisos e das ofertas (o banco recusa). A loja nova sobe junto com a migração; se a loja voltar para a
+versão antiga, desfaça só a 0227 à mão, com a receita da 0215 na skill `publicar`.
