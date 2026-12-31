@@ -64,6 +64,8 @@ describe("identidade, sessão e permissão", () => {
         AND has_column_privilege('erp_worker', c.oid, a.attnum, p) AND NOT has_table_privilege('erp_worker', c.oid, p)
       ORDER BY 1, 2, 3`.execute(db);
     expect(r.rows.map((x) => `${x.t} ${x.op}${x.coluna ? ` ${x.coluna}` : ""}`)).toEqual([
+      // Só para travar o caixa da cobrança Pix (FOR SHARE); o gatilho da 0238 recusa a mudança (Segurança S11b).
+      "caixa_sessao UPDATE id",
       "cliente_codigo DELETE",
       "loja_codigo_funcionario UPDATE encerrado_em",
       "loja_codigo_funcionario UPDATE encerramento",
@@ -89,7 +91,7 @@ describe("as funções SECURITY DEFINER (a regra invertida)", () => {
   const doWorker = async () =>
     (
       await sql<{ f: string }>`SELECT p.oid::regprocedure::text AS f FROM pg_proc p
-        WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.prosecdef AND p.prorettype <> 'trigger'::regtype
+        WHERE p.pronamespace = 'public'::regnamespace AND p.prokind IN ('f', 'p') AND p.prosecdef AND p.prorettype <> 'trigger'::regtype
           AND has_function_privilege('erp_worker', p.oid, 'EXECUTE') ORDER BY 1`.execute(db)
     ).rows.map((x) => x.f);
 

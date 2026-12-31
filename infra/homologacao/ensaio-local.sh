@@ -471,104 +471,47 @@ for par in convenio:sal convenio_pessoa_versao:cpf_resumo convenio_pessoa_versao
   [ "$(sql "SELECT count(*) FROM pg_attribute a WHERE a.attrelid = 'public.$t'::regclass AND a.attnum > 0 AND NOT a.attisdropped
     AND a.attname <> '$c' AND has_column_privilege('erp_worker', a.attrelid, a.attnum, 'SELECT')")" -gt 0 ] || falha "o worker não lê mais nada de $t"
 done
-# Onde o worker grava (Segurança S11): a lista exata, tabela por tabela (operação, ou as colunas quando é só por coluna). Em
-# identidade, sessão e permissão, só a limpeza dos códigos, o fim do código de funcionário e o "enviado" do celular da mesa.
+# Onde o worker grava (Segurança S11 e S11b): a lista exata, tabela por tabela (operação, ou as colunas quando é só por coluna),
+# a mesma de ESCRITAS_DO_WORKER (papeis-regras.ts): uma tabela nova nasce sem escrita para ele. Em identidade, sessão e
+# permissão, só a limpeza dos códigos, o fim do código de funcionário e o "enviado" do celular da mesa; nos contadores de
+# tentativa, só apagar os velhos; no dinheiro, só o que as tarefas dele lançam.
 escritas_do_worker() { sql "SELECT string_agg(t || ':' || ops, E'\\n' ORDER BY t) FROM (SELECT c.relname AS t, string_agg(CASE WHEN has_table_privilege('erp_worker', c.oid, p) THEN p ELSE p || '(' || (SELECT string_agg(a.attname, ',' ORDER BY a.attname) FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND has_column_privilege('erp_worker', c.oid, a.attnum, p)) || ')' END, ' ' ORDER BY p) AS ops FROM pg_class c CROSS JOIN unnest(ARRAY['DELETE','INSERT','UPDATE']) p WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND (has_table_privilege('erp_worker', c.oid, p) OR (p <> 'DELETE' AND has_any_column_privilege('erp_worker', c.oid, p))) GROUP BY c.relname) x"; }
 ESCRITAS_DO_WORKER="$(cat <<'FIM'
 acompanhe_aviso_envio:INSERT UPDATE
 acompanhe_aviso_inscricao:UPDATE
-adicional:INSERT UPDATE
-alergenico:INSERT UPDATE
-auditoria:INSERT UPDATE
-aviso:INSERT UPDATE
-aviso_ciencia:INSERT UPDATE
-aviso_destino:INSERT UPDATE
-aviso_repeticao:INSERT UPDATE
-aviso_resolucao:INSERT UPDATE
-aviso_subida:INSERT UPDATE
-caixa_apuracao:INSERT UPDATE
-caixa_conferencia:INSERT UPDATE
-caixa_config:INSERT UPDATE
-caixa_contagem_surpresa:INSERT UPDATE
-caixa_contagem_surpresa_inicio:INSERT UPDATE
-caixa_envelope:INSERT UPDATE
-caixa_envelope_recontagem:INSERT UPDATE
-caixa_fechamento:INSERT UPDATE
-caixa_fechamento_pendencia:INSERT UPDATE
-caixa_movimento:INSERT UPDATE
-caixa_terminal:INSERT UPDATE
-caixa_terminal_estado:INSERT UPDATE
-caixa_vigia_alerta:INSERT UPDATE
-cartao_presencial_mp_cobranca:INSERT UPDATE
-cartao_presencial_mp_devolucao:INSERT UPDATE
-cartao_presencial_mp_devolucao_pedida:INSERT UPDATE
-cartao_presencial_mp_envio:INSERT UPDATE
-cartao_presencial_mp_ordem:INSERT UPDATE
-cartao_presencial_simulador_cobranca:INSERT UPDATE
-cartao_presencial_simulador_fim:INSERT UPDATE
-cartao_presencial_simulador_marca:INSERT UPDATE
-cartao_simulador_cobranca:INSERT UPDATE
-categoria:INSERT UPDATE
+auditoria:INSERT
+aviso:INSERT
+aviso_destino:UPDATE
+aviso_subida:INSERT
+caixa_sessao:UPDATE(id)
+caixa_vigia_alerta:INSERT
+cartao_presencial_mp_devolucao:INSERT
+cartao_presencial_mp_devolucao_pedida:INSERT
+cartao_presencial_simulador_cobranca:UPDATE
+cartao_presencial_simulador_fim:INSERT
+cartao_presencial_simulador_marca:INSERT
+cartao_simulador_cobranca:INSERT
+categoria:UPDATE
 cliente_codigo:DELETE
 clube_aviso_envio:UPDATE
-clube_campanha:INSERT UPDATE
-clube_categoria:INSERT UPDATE
-clube_horario_desconto:INSERT UPDATE
-clube_membro_fim:INSERT UPDATE
 clube_ofertas_inscricao:UPDATE
-clube_ofertas_inscricao_fim:INSERT UPDATE
-clube_regras:INSERT UPDATE
-clube_regras_versao:INSERT UPDATE
-clube_regras_versao_cancelada:INSERT UPDATE
-combo_opcao:INSERT UPDATE
-combo_parte:INSERT UPDATE
-convenio:INSERT UPDATE
-convenio_fatura:INSERT UPDATE
-convenio_fatura_quitacao:INSERT UPDATE
-convenio_fatura_quitacao_estorno:INSERT UPDATE
-convenio_pessoa:INSERT UPDATE
-convenio_pessoa_versao:INSERT UPDATE
-convenio_versao:INSERT UPDATE
-embalagem_modelo:INSERT UPDATE
-empresa:INSERT UPDATE
-empresa_consentimento:INSERT UPDATE
-empresa_orcamento:INSERT UPDATE
-empresa_orcamento_situacao:INSERT UPDATE
-empresa_orcamento_teto:INSERT UPDATE
+clube_ofertas_inscricao_fim:INSERT
 equipe_aviso_envio:INSERT UPDATE
 equipe_aviso_inscricao:UPDATE
-equipe_foto:INSERT UPDATE
-estimativa_alerta:INSERT UPDATE
-estimativa_config:INSERT UPDATE
-estoque_contagem:INSERT UPDATE
-estoque_contagem_fim:INSERT UPDATE
-estoque_contagem_item:INSERT UPDATE
-estoque_contagem_registro:INSERT UPDATE
+estimativa_alerta:INSERT
 estoque_item:INSERT UPDATE
-estoque_linha:INSERT UPDATE
-estoque_linha_mudanca:INSERT UPDATE
-estoque_lote:INSERT UPDATE
-estoque_lote_aviso:INSERT UPDATE
-estoque_margem_online:INSERT UPDATE
-estoque_movimento:INSERT UPDATE
-estoque_movimento_item:INSERT UPDATE
-estoque_movimento_linha:INSERT UPDATE
-estoque_nota_foto:INSERT UPDATE
-estoque_recebimento:INSERT UPDATE
-estoque_recebimento_fim:INSERT UPDATE
+estoque_lote:INSERT
+estoque_lote_aviso:INSERT
+estoque_movimento:INSERT
+estoque_movimento_item:INSERT
+estoque_movimento_linha:INSERT
 estoque_reposicao_estado:INSERT UPDATE
-estoque_reposicao_evento:INSERT UPDATE
-estoque_reserva:INSERT UPDATE
-estoque_reserva_fim:INSERT UPDATE
-estoque_reserva_linha:INSERT UPDATE
+estoque_reposicao_evento:INSERT
+estoque_reserva:UPDATE
+estoque_reserva_fim:INSERT
 estoque_saldo:INSERT UPDATE
-etiqueta_produto:INSERT UPDATE
+etiqueta_produto:UPDATE
 etiqueta_sequencia:INSERT UPDATE
-ficha:INSERT UPDATE
-ficha_config:INSERT UPDATE
-ficha_item:INSERT UPDATE
-ficha_pendencia:INSERT UPDATE
-ficha_versao:INSERT UPDATE
 fin_automatico_aviso:INSERT(alvo,aviso_id,origem,tipo)
 fin_automatico_tentativa:INSERT(alvo,erro,origem)
 fin_compra_demora_aviso:INSERT(aviso_id,movimento_id)
@@ -595,146 +538,104 @@ fin_lancamento_linha:INSERT(bandeira,canal,competencia,forma,lancamento_id,quant
 fin_lancamento_sem_caixa:INSERT(canal,forma,lancamento_id,pagamento_id,tipo,valor_centavos)
 fin_recebivel:INSERT(bandeira,bruto_centavos,dia_da_venda,dia_do_fato,fato,fato_id,forma,lancamento_id,maquininha,unidade_id)
 fin_recebivel_previsto:INSERT(data_prevista,liquido_centavos,motivo,recebivel_id,taxa_centavos,taxa_id,taxa_versao,versao)
-fiscal_config:INSERT UPDATE
 fiscal_documento:INSERT UPDATE
-fiscal_documento_evento:INSERT UPDATE
+fiscal_documento_evento:INSERT
 fiscal_documento_situacao:INSERT UPDATE
-fiscal_envio:INSERT UPDATE
-fiscal_instalacao:INSERT UPDATE
-fiscal_resposta:INSERT UPDATE
+fiscal_envio:INSERT
+fiscal_resposta:INSERT
 fiscal_simulador_cancelamento:INSERT UPDATE
 fiscal_simulador_cenario:INSERT UPDATE
-fiscal_simulador_chamada:INSERT UPDATE
-fiscal_simulador_nota:INSERT UPDATE
-fornecedor:INSERT UPDATE
-funcionario_conta_aviso:INSERT UPDATE
-funcionario_conta_aviso_config:INSERT UPDATE
-funcionario_conta_quitacao:INSERT UPDATE
-funcionario_desconto_config:INSERT UPDATE
-funcionario_quitacao_estorno:INSERT UPDATE
-grupo_adicional:INSERT UPDATE
-horario_unidade:INSERT UPDATE
-horario_unidade_data:INSERT UPDATE
-horario_venda:INSERT UPDATE
-horario_venda_data:INSERT UPDATE
-importacao_planilha:INSERT UPDATE
-ingrediente:INSERT UPDATE
-ingrediente_alergenico:INSERT UPDATE
-ingrediente_conversao:INSERT UPDATE
-limite_publico:INSERT UPDATE
-limite_tentativa:DELETE INSERT UPDATE
+fiscal_simulador_chamada:INSERT
+fiscal_simulador_nota:INSERT
+funcionario_conta_aviso:INSERT
+limite_tentativa:DELETE
 loja_aviso_envio:INSERT UPDATE
-loja_aviso_inscricao:INSERT UPDATE
-loja_aviso_inscricao_fim:INSERT UPDATE
+loja_aviso_inscricao:UPDATE
+loja_aviso_inscricao_fim:INSERT
 loja_codigo_funcionario:UPDATE(encerrado_em,encerramento)
-loja_estorno:INSERT UPDATE
-loja_estorno_evento:INSERT UPDATE
-loja_online_bairro:INSERT UPDATE
-loja_online_bairro_versao:INSERT UPDATE
-loja_online_config:INSERT UPDATE
-loja_pagamento:INSERT UPDATE
+loja_estorno:UPDATE
+loja_estorno_evento:INSERT
+loja_pagamento:UPDATE
 loja_pagamento_erro:INSERT(loja_pagamento_id) UPDATE(desistiu_em,seguidos,total,ultima_em)
-loja_pedido:INSERT UPDATE
-loja_pedido_cancelamento:INSERT UPDATE
-loja_pedido_contato:INSERT UPDATE
-loja_pedido_link:INSERT UPDATE
-menu_preferencia:INSERT UPDATE
 mesa_chamado_degrau:INSERT
-mesa_numero:INSERT UPDATE
 mesa_sessao_evento:INSERT(por,sessao_id,tipo)
 outbox_evento:INSERT UPDATE
-outbox_falha:INSERT UPDATE
-outbox_tratado:INSERT UPDATE
-pausa_venda:INSERT UPDATE
-pedido:INSERT UPDATE
-pedido_aberto:INSERT UPDATE
-pedido_conta_evento:INSERT UPDATE
-pedido_conta_pedida:INSERT UPDATE
-pedido_desconto:INSERT UPDATE
-pedido_divisao:INSERT UPDATE
-pedido_divisao_regra:INSERT UPDATE
-pedido_fim:INSERT UPDATE
+outbox_falha:INSERT
+outbox_tratado:INSERT
+pedido:UPDATE
+pedido_conta_evento:INSERT
+pedido_fim:INSERT
 pedido_item:INSERT UPDATE
-pedido_item_cancelamento:INSERT UPDATE
-pedido_item_consumo:INSERT UPDATE
-pedido_pagamento:INSERT UPDATE
-pedido_pagamento_estorno:INSERT UPDATE
-pedido_prioridade:INSERT UPDATE
+pedido_item_consumo:INSERT
+pedido_pagamento:INSERT
+pedido_pagamento_estorno:INSERT
 pedido_rodada:INSERT UPDATE
-pedido_rodada_entregue:INSERT UPDATE
-pedido_rodada_evento:INSERT UPDATE
-pedido_rodada_liberacao:INSERT UPDATE
-pedido_rodada_receber:INSERT UPDATE
-pedido_servico_config:INSERT UPDATE
-pix_aviso:INSERT UPDATE
-pix_cobranca:INSERT UPDATE
+pedido_rodada_evento:INSERT
+pedido_rodada_liberacao:INSERT
+pix_aviso:INSERT
+pix_cobranca:UPDATE
 pix_simulador_cobranca:INSERT UPDATE
-pix_simulador_pagamento:INSERT UPDATE
+pix_simulador_pagamento:INSERT
 processo_batimento:INSERT UPDATE
-producao_item_evento:INSERT UPDATE
-producao_ticket:INSERT UPDATE
-producao_ticket_alerta:INSERT UPDATE
-producao_ticket_envio:INSERT UPDATE
-producao_ticket_item:INSERT UPDATE
-producao_ticket_parado:INSERT UPDATE
-producao_ticket_recebido:INSERT UPDATE
-produto:INSERT UPDATE
-produto_acabou:INSERT UPDATE
-produto_acabou_fim:INSERT UPDATE
-produto_fiscal:INSERT UPDATE
-produto_foto:INSERT UPDATE
-produto_grupo_adicional:INSERT UPDATE
-produto_sem_venda:INSERT UPDATE
-produto_sem_venda_fim:INSERT UPDATE
+producao_ticket:INSERT
+producao_ticket_alerta:INSERT
+producao_ticket_envio:INSERT
+producao_ticket_item:INSERT
+producao_ticket_parado:INSERT
+produto:UPDATE
+produto_sem_venda:INSERT
+produto_sem_venda_fim:INSERT
 produto_sem_venda_ronda:INSERT UPDATE
-produto_tamanho:INSERT UPDATE
-produto_tempo_calculo:INSERT UPDATE
-produto_tempo_medido:INSERT UPDATE
+produto_tempo_calculo:INSERT
+produto_tempo_medido:INSERT
 retirada:INSERT UPDATE
-retirada_evento:INSERT UPDATE
-rodada_estimativa:INSERT UPDATE
-setor:INSERT UPDATE
-simulador_devolucao:INSERT UPDATE
-site_almoco_dia:INSERT UPDATE
-site_foto:INSERT UPDATE
-site_medicao_dia:INSERT UPDATE
-site_pagina:INSERT UPDATE
-site_pedido_devolvido:INSERT UPDATE
-site_pedido_publicacao:INSERT UPDATE
-site_preco_mudanca:INSERT UPDATE
-site_previa:INSERT UPDATE
-site_publicacao:INSERT UPDATE
-site_publicacao_cancelada:INSERT UPDATE
-site_versao:INSERT UPDATE
-site_versao_foto:INSERT UPDATE
+retirada_evento:INSERT
+rodada_estimativa:INSERT
+simulador_devolucao:INSERT
 site_vitrine_calculo:INSERT UPDATE
-sorvete_contagem_linha:INSERT UPDATE
 sorvete_estado:INSERT UPDATE
-sorvete_estado_evento:INSERT UPDATE
-sorvete_movimento:INSERT UPDATE
-sorvete_movimento_pote:INSERT UPDATE
-sorvete_pote:INSERT UPDATE
-sorvete_pote_aviso:INSERT UPDATE
-sorvete_sabor:INSERT UPDATE
-sorvete_sabor_mudanca:INSERT UPDATE
-sorveteria_fechamento:INSERT UPDATE
-tipo_producao:INSERT UPDATE
-tipo_producao_capacidade_turno:INSERT UPDATE
-totem_cartao_cobranca:INSERT UPDATE
+sorvete_estado_evento:INSERT
+sorvete_pote_aviso:INSERT
+sorvete_sabor:UPDATE
+sorvete_sabor_mudanca:INSERT
+tipo_producao:UPDATE
 totem_pago_visto:INSERT(loja_pagamento_id,origem,pago_em) UPDATE(aviso_id)
-totem_terminal:INSERT UPDATE
-treino_ambiente:INSERT UPDATE
-treino_registro:INSERT UPDATE
-turno:INSERT UPDATE
-unidade:INSERT UPDATE
 FIM
 )"
 [ "$(escritas_do_worker)" = "$ESCRITAS_DO_WORKER" ] || falha "o worker grava onde não devia (ou perdeu uma escrita): $(diff <(echo "$ESCRITAS_DO_WORKER") <(escritas_do_worker) | head -20 | tr '\n' ' ')"
+# Segurança S11b (migração 0238), com o login do worker: os contadores de tentativa, só os de mais de 2 dias (o gatilho); a
+# devolução online, só a confirmação da tarefa dele, com o autor técnico da loja online (nunca em nome de outra pessoa).
+[ "$(sql "SELECT count(*) FROM pg_trigger WHERE tgname IN ('limite_tentativa_worker_so_os_velhos', 'caixa_sessao_do_worker_so_trava') AND tgenabled = 'O'")" = 2 ] \
+  || falha "falta o gatilho dos contadores de tentativa ou o do caixa do worker (0238)"
+como_worker "SELECT id FROM caixa_sessao WHERE false FOR SHARE" >/dev/null || falha "o worker não trava o caixa da cobrança Pix (a conferência do Pix do caixa)"
+como_worker "UPDATE limite_tentativa SET contagem = 0 WHERE false" 2>/dev/null && falha "o worker zera contador de tentativa"
+como_worker "INSERT INTO limite_tentativa (chave, janela, contagem) SELECT 'x', now(), 1 WHERE false" 2>/dev/null && falha "o worker cria contador de tentativa"
+if saida="$(como_worker "SELECT loja_estorno_confirmar(-1, 'X1', 100, 1, 'pessoa', (SELECT min(id) FROM usuario))" 2>&1)"; then
+  falha "o worker confirmou a devolução em nome de uma pessoa"
+fi
+grep -q "só confirma a devolução da tarefa dele" <<<"$saida" || falha "a devolução pelo worker recusada por outro motivo ($saida)"
+ok "worker: grava só onde a lista diz; contadores de tentativa e devolução online só pela tarefa dele (S11b)"
 # B1 da revisão do PR 790: nem pelas funções. O sal do convênio e a busca pelo resumo do CPF são só da loja.
 for f in "loja_convenio_para_conferir(integer, text)" "loja_convenio_pessoa_do_resumo(integer, text, text, text)"; do
   [ "$(sql "SELECT has_function_privilege('erp_worker', '$f'::regprocedure, 'EXECUTE')")" = f ] || falha "o worker executa $f (o sal do convênio)"
 done
 ok "segredos da equipe e dos resumos: cada papel lê só as colunas dele (conferido coluna por coluna)"
+# Segurança S11a-2 (migração 0235): as 3 escritas de identidade do worker olham a linha (um gatilho só para ele em cada uma); as
+# limpezas do Clube recusam prazo menor que 30 dias, com o login dele; uma função nova do dono não chega ao worker antes da
+# reaplicação das permissões (o padrão gravado no banco, ALTER DEFAULT PRIVILEGES, não tem o worker).
+[ "$(sql "SELECT string_agg(c.relname || ':' || t.tgname, ',' ORDER BY c.relname) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+  WHERE NOT t.tgisinternal AND t.tgenabled = 'O' AND pg_get_triggerdef(t.oid) LIKE '%WHEN ((CURRENT_USER = ''erp_worker''::name))%'")" = \
+  "caixa_sessao:caixa_sessao_do_worker_so_trava,cliente_codigo:cliente_codigo_worker_so_os_velhos,limite_tentativa:limite_tentativa_worker_so_os_velhos,loja_codigo_funcionario:loja_codigo_funcionario_worker_so_vencido,mesa_sessao_evento:mesa_sessao_evento_worker_so_enviado" ] \
+  || falha "os gatilhos do worker não são exatamente os do caixa, do código de entrada, dos contadores, do código de funcionário e do celular da mesa (0235 e 0238)"
+for f in "clube_entradas_vencer(29)" "pedido_item_para_quem_limpar(29)"; do
+  if saida="$(como_worker "SELECT $f" 2>&1)"; then falha "o worker adiantou a limpeza: $f"; fi
+  grep -q "Prazo" <<<"$saida" || falha "o worker em $f recusado por outro motivo ($saida)"
+done
+[ "$(sql "SELECT count(*) FROM pg_default_acl d CROSS JOIN aclexplode(d.defaclacl) a WHERE d.defaclrole = 'erp_dono'::regrole AND a.grantee = 'erp_worker'::regrole")" = 0 ] \
+  || falha "o padrão das funções novas do dono ainda dá EXECUTE ao worker"
+[ "$(sql "SELECT count(*) FROM pg_default_acl d CROSS JOIN aclexplode(d.defaclacl) a WHERE d.defaclrole = 'erp_dono'::regrole AND d.defaclobjtype = 'f' AND a.grantee = 'erp_app'::regrole")" = 1 ] \
+  || falha "o padrão das funções novas do dono não dá EXECUTE à gestão"
+ok "worker: as escritas de identidade olham a linha, as limpezas do Clube têm o prazo mínimo e as funções novas nascem sem ele (S11a-2)"
 for t in aparelho_conhecido aparelho_qr aparelho_portao; do
   como_worker "SELECT count(*) FROM $t" 2>/dev/null && falha "o worker leu $t (aparelho liberado, migração 0152)"
 done
