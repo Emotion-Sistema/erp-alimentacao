@@ -6,7 +6,7 @@
 -- do financeiro (tipo banco). O sistema guarda o arquivo como veio (só para baixar, nunca executado) e as linhas: o dia, o valor
 -- em centavos (negativo = saída), a descrição e o identificador que o banco manda (FITID no OFX). Reimportar o mesmo arquivo, ou
 -- um que se sobrepõe a outro, não duplica linha: a chave é o identificador do banco; sem ele, o dia, o valor, a descrição e a
--- ordem entre as linhas iguais daquele dia (hipótese D86). Este PR não concilia nada (a conciliação é o PR 14).
+-- ordem entre as linhas iguais daquele dia (hipótese D90). Este PR não concilia nada (a conciliação é o PR 14).
 -- Nada muda nem se apaga (RC-17).
 
 SET LOCAL lock_timeout = '5s';
@@ -57,7 +57,7 @@ CREATE TABLE fin_extrato_importacao (
   sha256                text GENERATED ALWAYS AS (encode(sha256(arquivo), 'hex')) STORED,
   -- O nome do arquivo como a pessoa mandou, só para mostrar e baixar (sem barra nem caractere de controle).
   nome                  text CHECK (length(btrim(nome)) BETWEEN 1 AND 120 AND nome !~ '[[:cntrl:]]' AND strpos(nome, '/') = 0 AND strpos(nome, chr(92)) = 0),
-  -- A conta no banco que o OFX diz (banco/agência/conta): um extrato de outra conta não entra nesta (D89).
+  -- A conta no banco que o OFX diz (banco/agência/conta): um extrato de outra conta não entra nesta (D93).
   conta_no_banco        text CHECK (length(conta_no_banco) BETWEEN 1 AND 120 AND conta_no_banco !~ '[[:cntrl:]]'),
   inicio                date NOT NULL,
   fim                   date NOT NULL,
@@ -90,7 +90,7 @@ CREATE TRIGGER fin_extrato_importacao_sem_truncate BEFORE TRUNCATE ON fin_extrat
 -- ---------------------------------------------------------------- as linhas
 
 -- A chave que impede a mesma linha de entrar duas vezes na conta: o identificador do banco; sem ele, o dia, o valor, a ordem
--- entre as linhas iguais daquele dia no arquivo e a descrição (D86). Só operações imutáveis (a coluna é gerada pelo banco).
+-- entre as linhas iguais daquele dia no arquivo e a descrição (D90). Só operações imutáveis (a coluna é gerada pelo banco).
 CREATE FUNCTION fin_extrato_chave(identificador text, dia date, valor_centavos bigint, descricao text, ordem integer) RETURNS text
 LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = pg_catalog AS $$
   SELECT CASE WHEN identificador IS NOT NULL THEN 'id|' || identificador
@@ -126,7 +126,7 @@ CREATE TRIGGER fin_extrato_linha_sem_truncate BEFORE TRUNCATE ON fin_extrato_lin
 
 -- A importação: uma por vez na loja (a trava; duas importações ao mesmo tempo entram uma depois da outra, e a segunda vê a
 -- primeira). A conta é de banco, ativa e da loja; o modelo, da loja; o mesmo arquivo não entra em outra conta da loja; o extrato
--- de outra conta no banco não entra nesta, nem o da conta no banco de outra conta da loja nesta (D89).
+-- de outra conta no banco não entra nesta, nem o da conta no banco de outra conta da loja nesta (D93).
 CREATE FUNCTION fin_extrato_importacao_regra() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   conta public.fin_conta;
@@ -165,7 +165,7 @@ BEGIN
       RAISE EXCEPTION 'Este extrato é da conta no banco que já entra na conta "%". Confira a conta escolhida.', outra USING ERRCODE = 'check_violation';
     END IF;
   END IF;
-  -- Datas absurdas (D88): de 2020 até amanhã, no dia da loja.
+  -- Datas absurdas (D92): de 2020 até amanhã, no dia da loja.
   SELECT (clock_timestamp() AT TIME ZONE fuso_horario)::date INTO hoje FROM public.unidade WHERE id = NEW.unidade_id;
   IF NEW.inicio < date '2020-01-01' OR NEW.fim > hoje + 1 OR (NEW.saldo_dia IS NOT NULL AND (NEW.saldo_dia < date '2020-01-01' OR NEW.saldo_dia > hoje + 1)) THEN
     RAISE EXCEPTION 'Data do extrato fora do permitido (de 2020 até hoje).' USING ERRCODE = 'check_violation';

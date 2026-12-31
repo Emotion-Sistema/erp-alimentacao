@@ -7,7 +7,7 @@
  *   baixar. As linhas (dia, valor em centavos, descrição e o identificador do banco) ficam gravadas.
  * - Reimportar o mesmo arquivo devolve a importação que já existe (nada novo). Um arquivo que se sobrepõe a outro grava só as
  *   linhas novas: a chave é o identificador do banco (FITID); sem ele, o dia, o valor, a descrição e a ordem entre as linhas
- *   iguais daquele dia (D86; o banco calcula a chave). O mesmo identificador já gravado com outro dia ou valor não entra (nada se
+ *   iguais daquele dia (D90; o banco calcula a chave). O mesmo identificador já gravado com outro dia ou valor não entra (nada se
  *   troca, RC-17) e fica listado como divergência.
  * - Uma importação por vez na loja (trava no banco): duas ao mesmo tempo entram uma depois da outra, e a segunda vê a primeira.
  * - Nada concilia: a conciliação é o PR 14.

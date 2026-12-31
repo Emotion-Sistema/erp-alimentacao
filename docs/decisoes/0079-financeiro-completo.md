@@ -384,6 +384,8 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - L3: os três tipos estão no catálogo da central de alertas, com título, ícone e o destino `/financeiro/contas-a-pagar`
   (exige `financeiro.ver`). L4: `lock_timeout` de 5 s na ida da 0205. L5: o aviso vale até o fim do dia da loja.
 - L6 (fica como está): um aviso por conta, como pede o H23; o coordenador pergunta ao responsável se ele prefere um resumo.
+  **Respondido pelo responsável em 31/12/2026: "Um aviso para cada e um aviso com resumo."** O aviso de cada conta continua e
+  entra o resumo do dia (adendo do resumo das contas a pagar, D86 a D89, migração 0230).
 - Terceira rodada (N1 a N5): a versão nova só resolve o aviso se a parcela avisada mudou de vencimento ou de valor (mudar só
   o texto não resolve); o pagamento resolve por comparação de valores (o que falta agora na parcela, na versão avisada, menor
   que o `falta_centavos` da marca), não por horário: o pagamento gravado no mesmo instante do aviso conta, e o estorno faz o
@@ -883,6 +885,62 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - `apps/gestao/testes-tela/financeiro.spec.ts`: o dia do totem ao lado dos fechamentos, a origem com a mesma soma, o totem como
   canal, 390 sem estouro; `apps/worker/testes/agendadas.teste.ts`: a tarefa nova.
 
+## Adendo do resumo das contas a pagar (31/12/2026; resposta do responsável à L6 da revisão do PR 765)
+### Decisão
+- O responsável respondeu em 31/12/2026: **"Um aviso para cada e um aviso com resumo."** O aviso de cada conta (adendo do PR 5b)
+  continua igual. Entra, na mesma volta do worker (fila `financeiro-contas-a-pagar-vencimento`, de hora em hora), **um aviso de
+  resumo por dia, por loja**, aos mesmos cargos (D33), com quantas contas estão atrasadas, quantas vencem hoje e o total que falta
+  pagar nelas. Sem fornecedor, sem categoria e sem descrição. Sem nenhuma conta atrasada nem vencendo hoje, ele não sai.
+- A marca é a tabela `fin_conta_pagar_resumo` (migração 0230; chave loja e dia; um por aviso), gravada na mesma transação do
+  aviso, sob uma trava da loja e do dia: dois workers ao mesmo tempo dão um resumo só. Só se acrescenta (RC-17); só o worker
+  grava, por coluna (sem a hora); a gestão só lê.
+- As contas saem de `fin_conta_pagar_pendencias(loja, dia)`, com as mesmas regras do aviso de cada conta: a versão que vale, sem os
+  pagamentos estornados; a cancelada e a paga pelo sócio (aporte em vigor, D58) não contam.
+- O texto: "Às 00:20: 3 contas atrasadas e 1 vence hoje, falta pagar R$ 100,00. Cada conta tem o seu aviso. Veja os
+  valores atualizados em Contas a pagar." (a hora em que saiu, no fuso da loja: os números são daquela hora; revisão do PR 786, L1) Não manda lançar nada (o resumo não é uma conta; a frase "Cada conta tem o seu aviso" evita somar o
+  resumo aos avisos de cada conta).
+- O sistema resolve o resumo sozinho (`fin_conta_pagar_resumo_resolvido_em`, lido por `RESOLVIDO_PELO_SISTEMA_EM`) **no fim do dia
+  da loja** (a meia-noite seguinte, no fuso dela) ou **quando não resta, naquele dia, nenhuma conta atrasada nem vencendo hoje**
+  (pagas, canceladas, mudadas para depois ou pagas pelo sócio). O pagamento estornado faz o resumo voltar a ficar em aberto. O
+  aviso vale até o fim do dia (como o de cada conta).
+- No catálogo da central de alertas: "Resumo das contas a pagar", ícone de dinheiro, destino `/financeiro/contas-a-pagar` (exige
+  `financeiro.ver`; o gerente que não é sócio não vê).
+
+### Hipóteses deste adendo (escolhas do construtor; aguardam o "ok" do coordenador e do responsável)
+As D71 a D85 são do PR 11 (taxas e valores a receber, PR 785, aberto ao mesmo tempo); este adendo segue da D86.
+- **D86. Como conta:** a conta com uma parcela atrasada e outra vencendo hoje conta UMA vez, como atrasada (a ordem da D35). O
+  total que falta leva só as parcelas atrasadas e as que vencem hoje (as que ainda vão vencer, inclusive amanhã, ficam de fora).
+  A conta a aprovar conta igual (o aviso dela já diz que falta a aprovação; o resumo não repete).
+- **D87. Quando sai:** na primeira volta do dia em que houver alguma atrasada ou vencendo hoje (normalmente à 0h20, a primeira volta
+  do dia da loja). Se nessa hora não houver nenhuma e aparecer uma depois (uma conta lançada já atrasada), o resumo sai na volta
+  seguinte; depois, não sai outro naquele dia, nem com uma conta a mais (a conta nova tem o seu próprio aviso).
+- **D88. Prioridade urgente**, como os avisos das contas atrasadas e de hoje que ele resume (fica entre os primeiros da central).
+- **D89. "Não resta nenhuma"** é conferido na hora em que a central é lida (não é uma foto): uma conta que fica atrasada no mesmo dia
+  depois do resumo também o mantém em aberto. A hora mostrada como "resolvido" é a do último pagamento, cancelamento, versão nova
+  ou aporte da loja (ou a do resumo, se for depois).
+
+### Revisão do PR 786 (aprovado; os leves antes de juntar, decisões do coordenador)
+- L1: o texto diz a hora em que o resumo saiu (no fuso da loja) e manda ver os valores atualizados: "Às 00:20: 3 contas atrasadas
+  e 1 vence hoje, falta pagar R$ 100,00. Cada conta tem o seu aviso. Veja os valores atualizados em Contas a pagar.".
+- L2: o resumo de um dia que já terminou devolve o fim do dia sem recalcular as pendências (com 1.500 contas e 61 resumos na
+  central, recalcular levava 371 ms). Assim, o resumo cujas contas acabaram antes da meia-noite aparece resolvido à meia-noite
+  depois que o dia termina (antes disso, na hora em que a última saiu).
+
+### Evidência
+- `packages/dominio/testes/financeiro-contas-a-pagar-resumo.teste.ts` (6 testes, cada caso num banco só dele, o worker e a gestão
+  nos papéis de verdade): as contas e o total (paga em parte, a aprovar, a de atrasada e hoje uma vez, a futura fora, paga,
+  cancelada e paga pelo sócio fora); sem nenhuma, não sai; um por loja por dia (e o que sai mais tarde no dia); o texto exato,
+  sem fornecedor, categoria ou descrição e sem "lance"; quem recebe, a prioridade, a validade; a central (o financeiro vê, o
+  gerente não); os textos no singular e no plural; o sistema resolve quando não resta nenhuma (o pagamento em parte não; a conta
+  mudada para depois, sim) e o estorno faz voltar; a virada do dia no fuso da loja (23h59 e 0h01); o resumo de um dia que
+  passou resolvido no fim daquele dia; dois workers ao mesmo tempo (quatro voltas) dão um resumo só; a marca não muda nem se apaga.
+- `packages/banco/testes/migracao-0230.teste.ts` (6 testes): ida e volta com o retrato do banco igual ao de antes; as pendências do
+  dia; a chave da loja e do dia, um por aviso, os CHECK; só o worker grava (por coluna, sem a hora), a gestão só lê; nada muda nem
+  se apaga; o resolvido no fim do dia; a volta recusada com resumo registrado e com um gravado ao mesmo tempo.
+- Sabotagens: 15, todas vermelhas (sem a marca do dia, sem a trava, cancelada entra, paga pelo sócio entra, estornado conta como
+  pago, a conta com atrasada e hoje conta duas vezes, a parcela futura no total, sai sem nenhuma, o dia em UTC e não no fuso da
+  loja, sem o fim do dia, resolve com uma sobrando, a gestão grava, a volta sem recusa, fora do catálogo, a central não resolve).
+
 ## Adendo do PR 13 (31/12/2026): importar o extrato do banco (OFX e CSV; H7 ajustada pela resposta R2)
 ### Decisão
 - Migração **0232** (reservada pelo coordenador; conferida livre na main, nos PRs abertos e nas branches): `fin_extrato_modelo`
@@ -892,8 +950,8 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   Tudo só por inserção (gatilhos recusam mudar, apagar e truncar). A volta é exata e recusada com qualquer dado.
 - **Envio:** o financeiro escolhe a conta (de banco) e envia o arquivo; OFX é reconhecido pelo conteúdo; CSV só com o modelo de
   colunas escolhido. **O mesmo arquivo de novo** devolve a importação que já existe (nada novo, resposta 200). **Um arquivo que se
-  sobrepõe** grava só as linhas novas: a chave é o identificador do banco (FITID); sem ele, a D86. O mesmo identificador já
-  gravado com outro dia ou valor **não entra** (nada se troca, RC-17): fica listado na importação como divergência (D91).
+  sobrepõe** grava só as linhas novas: a chave é o identificador do banco (FITID); sem ele, a D90. O mesmo identificador já
+  gravado com outro dia ou valor **não entra** (nada se troca, RC-17): fica listado na importação como divergência (D95).
 - **OFX:** leitor próprio, pequeno, sem biblioteca nova (OFX 1.x em SGML e 2.x em XML): só entende as marcas do OFX; a marca
   desconhecida é um campo ignorado; DOCTYPE, ENTITY, CDATA e comentário recusam o arquivo (nada de XML externo nem entidade);
   marca agregada fora de ordem ou não fechada recusa (arquivo cortado); mais de 32 níveis, recusa. Lê o extrato de UMA conta
@@ -911,7 +969,7 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   são para a pessoa e não mostram caminho interno, tabela nem código. O nome do arquivo termina com a extensão do que foi lido
   (como nos anexos, L4 da revisão do PR 727).
 - **O banco confere:** a conta é de banco, ativa e da loja; o modelo é da loja e só no CSV; o mesmo arquivo não entra em outra
-  conta da loja; a mesma conta no banco não entra em duas contas (D89); as datas (D88); a linha só junto da importação (na mesma
+  conta da loja; a mesma conta no banco não entra em duas contas (D93); as datas (D92); a linha só junto da importação (na mesma
   transação), da conta dela e dentro do período dela; as linhas gravadas são exatamente as "novas" (no fim da transação e a cada
   comando, também com SET CONSTRAINTS ALL IMMEDIATE, a lição do PR 727); a mesma chave não entra duas vezes na conta; só READ
   COMMITTED; **uma importação por vez na loja** (trava no gatilho e no domínio: duas ao mesmo tempo entram uma depois da outra, e a
@@ -926,35 +984,35 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   vez), `GET .../arquivo` (o original) e `POST .../modelos` (cadastrar o modelo de colunas). Sem tela.
 
 ### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
-- **D86. A chave sem identificador do banco:** conta + dia + valor + descrição + a **ordem entre as linhas iguais daquele dia no
+- **D90. A chave sem identificador do banco:** conta + dia + valor + descrição + a **ordem entre as linhas iguais daquele dia no
   arquivo** (a 1ª, a 2ª tarifa igual do mesmo dia). Assim, baixar de novo um dia que já estava completo não duplica, e a terceira
   tarifa igual que só apareceu no segundo download entra. Limite: se o banco mudar a descrição da mesma linha entre dois
   downloads, ela entra duas vezes (a conciliação, PR 14, mostra a sobra). Com identificador, vale só ele (o FITID é único por
   conta, pelo padrão OFX).
-- **D87. Só conta de banco, ativa:** o cofre não tem extrato; o extrato do cartão de crédito da empresa fica para quando a
+- **D91. Só conta de banco, ativa:** o cofre não tem extrato; o extrato do cartão de crédito da empresa fica para quando a
   conciliação do cartão existir (hoje a fatura é uma conta a pagar); a conta desativada é reativada antes de importar.
-- **D88. Os limites:** 5 MB e 20 mil lançamentos por arquivo (um mês de uma conta movimentada fica bem abaixo; o relatório do
+- **D92. Os limites:** 5 MB e 20 mil lançamentos por arquivo (um mês de uma conta movimentada fica bem abaixo; o relatório do
   Mercado Pago, que lista cada venda, é o maior que se espera); dia de 01/01/2020 até amanhã no dia da loja; valor até 2 casas (mais
   casas só se forem zeros) e até R$ 1 bilhão.
-- **D89. A conta no banco do OFX** (banco/agência/conta) fica gravada: um extrato de outra conta no banco não entra numa conta que
+- **D93. A conta no banco do OFX** (banco/agência/conta) fica gravada: um extrato de outra conta no banco não entra numa conta que
   já recebeu outro, e a mesma conta no banco não entra em duas contas do financeiro. O mesmo arquivo não entra em duas contas.
   Protege contra escolher a conta errada na hora de enviar.
-- **D90. Fórmula de planilha:** descrição e identificador que começam com = + - @ são guardados com um apóstrofo na frente (o
+- **D94. Fórmula de planilha:** descrição e identificador que começam com = + - @ são guardados com um apóstrofo na frente (o
   padrão contra fórmula em planilha), para que o pacote do contador (E31) ou uma planilha aberta depois não rode nada. No valor,
   a fórmula é recusada (não é número).
-- **D91. O mesmo identificador:** já gravado com outro dia ou valor, a linha nova não entra e aparece como divergência (até 50
+- **D95. O mesmo identificador:** já gravado com outro dia ou valor, a linha nova não entra e aparece como divergência (até 50
   listadas, o total no contador); repetido DENTRO do arquivo com os mesmos dia e valor, conta uma vez; com dados diferentes, o
   arquivo inteiro é recusado ("baixe de novo do banco"). Se o exemplo real (R2) mostrar um banco que repete o FITID, revemos.
-- **D92. O que não é lançamento:** valor zero e linha do CSV sem data (o "saldo do dia", um rodapé) são ignorados e contados. O
+- **D96. O que não é lançamento:** valor zero e linha do CSV sem data (o "saldo do dia", um rodapé) são ignorados e contados. O
   arquivo sem nenhum lançamento é recusado. Limite: um CSV que traga o saldo numa linha COM data e na coluna do valor seria lido
   como lançamento; o modelo de cada banco, quando o exemplo chegar, diz se precisa de mais uma regra.
-- **D93. O sinal e a descrição do OFX:** vale o sinal do TRNAMT como veio (negativo = saída, o padrão), sem olhar o TRNTYPE; a
+- **D97. O sinal e a descrição do OFX:** vale o sinal do TRNAMT como veio (negativo = saída, o padrão), sem olhar o TRNTYPE; a
   descrição é NAME e MEMO juntos ("NAME - MEMO", sem repetir), até 300 letras. Ponto ou vírgula nos centavos (alguns bancos mandam
   vírgula). O dia é a data escrita no DTPOSTED (sem converter fuso). A codificação Windows-1252 só quando o cabeçalho diz (CHARSET
   1252 ou ISO-8859-1); sem dizer, só UTF-8.
-- **D94. O modelo de colunas** é da loja, não muda (quem errou cadastra outro, com outro nome) e acha as colunas pelo NOME do
+- **D98. O modelo de colunas** é da loja, não muda (quem errou cadastra outro, com outro nome) e acha as colunas pelo NOME do
   cabeçalho (sem diferença de maiúscula e de espaço), não pela posição. Cadastra quem tem `financeiro.gerenciar`.
-- **D95. Sem tela neste PR:** o plano não tem tela própria para o PR 13; a tela de importar entra na tela da conciliação (PR 15),
+- **D99. Sem tela neste PR:** o plano não tem tela própria para o PR 13; a tela de importar entra na tela da conciliação (PR 15),
   que é onde o extrato é usado.
 
 ### Pergunta ao responsável (continua a R2)

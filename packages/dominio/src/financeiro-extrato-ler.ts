@@ -7,9 +7,9 @@
  * - Codificação: UTF-8 (com ou sem marca) ou Windows-1252 (o OFX diz no cabeçalho, CHARSET:1252; o CSV, no modelo). UTF-16,
  *   byte zero, caractere de controle e byte que o Windows-1252 não define são recusados.
  * - Valor em centavos, por texto (nunca número com vírgula flutuante); até 2 casas (mais casas só se forem zeros).
- * - Dia de 2020 até amanhã (no dia da loja); fora disso, o arquivo inteiro é recusado, com o número da linha (D88).
+ * - Dia de 2020 até amanhã (no dia da loja); fora disso, o arquivo inteiro é recusado, com o número da linha (D92).
  * - Descrição e identificador que começam com = + - @ ganham um apóstrofo na frente (uma planilha que abrir o dado depois não
- *   roda fórmula, D90).
+ *   roda fórmula, D94).
  */
 import {
   EXTRATO_DESCRICAO_MAXIMA,
@@ -81,7 +81,7 @@ function limpar(v: string): string {
   return v.replace(/[\s\u00a0\u2000-\u200b\u202f\u205f\u3000\ufeff]+/g, " ").trim();
 }
 
-/** Começa com = + - @: um apóstrofo na frente (a planilha que abrir o dado depois não roda fórmula; D90). */
+/** Começa com = + - @: um apóstrofo na frente (a planilha que abrir o dado depois não roda fórmula; D94). */
 function semFormula(v: string): string {
   return /^[=+\-@]/.test(v) ? `'${v}` : v;
 }
@@ -116,7 +116,7 @@ const dataReal = (a: number, m: number, d: number) => {
 };
 const doisDigitos = (n: number) => String(n).padStart(2, "0");
 
-/** Dia de 2020 até amanhã no dia da loja (D88). */
+/** Dia de 2020 até amanhã no dia da loja (D92). */
 function conferirDia(a: number, m: number, d: number, linha: number, amanha: string): string {
   if (!dataReal(a, m, d)) return recusar(`Linha ${linha}: data inválida.`);
   const dia = `${a}-${doisDigitos(m)}-${doisDigitos(d)}`;
@@ -265,7 +265,7 @@ function valorDoOfx(v: string | null, linha: number): number {
 }
 
 /**
- * Lê o OFX (1.x SGML ou 2.x XML) de UMA conta corrente. Recusa o extrato do cartão de crédito (D87), o de mais de uma conta e
+ * Lê o OFX (1.x SGML ou 2.x XML) de UMA conta corrente. Recusa o extrato do cartão de crédito (D91), o de mais de uma conta e
  * moeda que não seja o real.
  */
 export function lerOfx(b: Uint8Array, amanha: string): ExtratoLido {
@@ -447,7 +447,7 @@ export function lerCsvDoExtrato(b: Uint8Array, modelo: ModeloDeColunas, amanha: 
 /**
  * Tira os lançamentos de valor zero (ignorados) e o mesmo identificador repetido no arquivo com o mesmo dia e valor (repetido);
  * o mesmo identificador com outro dia ou valor recusa o arquivo. Dá a ordem entre as linhas iguais de cada dia, sem
- * identificador (D86).
+ * identificador (D90).
  */
 function arrumar(brutas: Omit<LinhaLidaDoExtrato, "ordem">[]): Pick<ExtratoLido, "linhas" | "noArquivo" | "ignoradas" | "repetidasNoArquivo"> {
   let ignoradas = 0;

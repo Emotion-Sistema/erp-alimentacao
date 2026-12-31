@@ -3,9 +3,9 @@
  * Nada aqui conhece o banco nem lê arquivo.
  */
 
-/** O arquivo do extrato (OFX ou CSV) como veio: até 5 MB (D88). */
+/** O arquivo do extrato (OFX ou CSV) como veio: até 5 MB (D92). */
 export const EXTRATO_BYTES_MAXIMO = 5 * 1024 * 1024;
-/** Lançamentos por arquivo (D88): um mês de uma conta movimentada fica bem abaixo. */
+/** Lançamentos por arquivo (D92): um mês de uma conta movimentada fica bem abaixo. */
 export const EXTRATO_LINHAS_MAXIMO = 20_000;
 export const EXTRATO_DESCRICAO_MAXIMA = 300;
 export const EXTRATO_IDENTIFICADOR_MAXIMO = 255;
@@ -52,7 +52,7 @@ export type LinhaLidaDoExtrato = {
   valorCentavos: number;
   descricao: string;
   identificador: string | null;
-  /** A ordem entre as linhas iguais (dia, valor, descrição) daquele dia no arquivo; só sem identificador (D86). */
+  /** A ordem entre as linhas iguais (dia, valor, descrição) daquele dia no arquivo; só sem identificador (D90). */
   ordem: number | null;
   tipoNoBanco: string | null;
 };

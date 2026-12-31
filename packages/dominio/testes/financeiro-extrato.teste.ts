@@ -195,7 +195,7 @@ describe("importar OFX", () => {
     expect([c.repetida, c.importacao.novas, c.importacao.jaImportadas]).toEqual([false, 0, 2]);
   });
 
-  it("sem identificador do banco: a chave é dia, valor, descrição e a ordem entre as iguais do dia (D86)", async () => {
+  it("sem identificador do banco: a chave é dia, valor, descrição e a ordem entre as iguais do dia (D90)", async () => {
     const conta = await contaNova();
     const banco = contaNoBanco();
     const tarifa = (dia: string) => ({ dia, valor: "-10.00", fitid: null, memo: "TARIFA FICTICIA" });
