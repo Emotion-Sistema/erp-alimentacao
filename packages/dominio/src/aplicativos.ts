@@ -414,6 +414,14 @@ const ESCRITOS: readonly Aplicativo[] = [
         icone: "dinheiro",
       },
       {
+        // Valores a receber (E30 PR 12, decisão 0079): a agenda do que cai de cada venda no cartão e o cadastro das taxas.
+        caminho: "/financeiro/valores-a-receber",
+        texto: "Valores a receber",
+        curto: "A receber",
+        acao: "financeiro.ver",
+        icone: "livro",
+      },
+      {
         // Despesas fixas (E30 PR 7b, decisão 0079): o modelo de cada despesa de todo mês, o rateio e o "repetir todo mês".
         caminho: "/financeiro/despesas-fixas",
         texto: "Despesas fixas",

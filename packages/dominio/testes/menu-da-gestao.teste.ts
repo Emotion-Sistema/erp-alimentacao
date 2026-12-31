@@ -168,6 +168,7 @@ describe("menu agrupado (decisão 0042)", () => {
       ["/devolucoes-online", "Devoluções online", "moeda", "Devoluções"],
       ["/financeiro", "Contas", "grafico", ""],
       ["/financeiro/contas-a-pagar", "Contas a pagar", "dinheiro", "A pagar"],
+      ["/financeiro/valores-a-receber", "Valores a receber", "livro", "A receber"],
       ["/financeiro/despesas-fixas", "Despesas fixas", "relogio", "Fixas"],
       ["/financeiro/socios", "Movimento dos sócios", "maleta", "Sócios"],
       ["/financeiro/faturas", "Faturas das empresas", "calendario", "Faturas"],
@@ -257,6 +258,7 @@ describe("menu agrupado (decisão 0042)", () => {
       financeiro: [
         ["/financeiro", "Contas", "moeda", ""],
         ["/financeiro/contas-a-pagar", "Contas a pagar", "dinheiro", "A pagar"],
+        ["/financeiro/valores-a-receber", "Valores a receber", "livro", "A receber"],
         ["/financeiro/despesas-fixas", "Despesas fixas", "relogio", "Fixas"],
         ["/financeiro/socios", "Movimento dos sócios", "maleta", "Sócios"],
         ["/financeiro/faturas", "Faturas das empresas", "calendario", "Faturas"],
