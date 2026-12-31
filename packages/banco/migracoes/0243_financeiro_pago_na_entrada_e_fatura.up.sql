@@ -389,6 +389,7 @@ DECLARE
   fat bigint;
   fechada boolean;
   item bigint;
+  voltas integer := 0;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtext('fin_cartao:' || p_cartao));
   SELECT * INTO c FROM fin_conta WHERE id = p_cartao;
@@ -406,6 +407,11 @@ BEGIN
       EXIT WHEN (fat IS NOT NULL AND NOT fechada) OR (fat IS NULL AND fin_cartao_proximo_dia(fech, c.dia_vencimento) > hoje);
       fech := fin_cartao_proximo_dia(fech, c.dia_fechamento);
       fat := NULL;
+      -- Nunca em laço sem fim (cada volta anda um mês; 600 são 50 anos).
+      voltas := voltas + 1;
+      IF voltas > 600 THEN
+        RAISE EXCEPTION 'Não achei a fatura aberta do cartão "%".', c.nome USING ERRCODE = 'check_violation';
+      END IF;
     END LOOP;
     IF fat IS NULL THEN
       INSERT INTO fin_cartao_fatura (cartao_id, fechamento, vencimento) VALUES (p_cartao, fech, fin_cartao_proximo_dia(fech, c.dia_vencimento)) RETURNING id INTO fat;

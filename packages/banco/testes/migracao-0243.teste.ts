@@ -197,11 +197,17 @@ describe("migração 0243: o já pago na entrada, o pagamento pelo sócio e a fa
     const futuro = (await q<{ id: number }>("INSERT INTO fin_conta (unidade_id, tipo, nome, dia_fechamento, dia_vencimento, criado_por, atualizado_por) VALUES ($1, 'cartao_credito', $2, $3, 28, $4, $4) RETURNING id", [b.unidade, `Cartão amanhã M243 ${++n}`, hoje.d === 28 ? 1 : (hoje.d % 28) + 1, b.pessoas.dono]))[0]!.id;
     const conta = await contaAPagar(b, 3_000);
     const conta2 = await contaAPagar(b, 700);
+    const conta4 = await contaAPagar(b, 900);
     let fatura = "";
     let aberta = "";
     await comoPapel("erp_app", async (x) => {
       const baixa = (await pagar(x, conta, cartao, b.pessoas.financeiro, { valor: 3_000, dia: hoje.ontem })).rows[0]!.id as string;
       fatura = (await q<{ f: string }>("SELECT fatura_id::text AS f FROM fin_cartao_fatura_item WHERE baixa_id = $1", [baixa]))[0]!.f;
+      // O estorno de um pagamento de ontem, com a fatura dele (a de hoje) ainda aberta: o crédito entra NELA, e não na fatura do
+      // dia do estorno (a do mês seguinte).
+      const b4 = (await pagar(x, conta4, cartao, b.pessoas.financeiro, { valor: 900, dia: hoje.ontem })).rows[0]!.id as string;
+      await x.query("INSERT INTO fin_conta_pagar_baixa_estorno (baixa_id, motivo, por) VALUES ($1, 'Registrado errado', $2)", [b4, b.pessoas.financeiro]);
+      expect((await q<{ f: string }>("SELECT DISTINCT fatura_id::text AS f FROM fin_cartao_fatura_item WHERE baixa_id = $1", [b4])).map((r) => r.f)).toEqual([fatura]);
       const b2 = (await pagar(x, conta2, futuro, b.pessoas.financeiro, { valor: 700 })).rows[0]!.id as string;
       aberta = (await q<{ f: string }>("SELECT fatura_id::text AS f FROM fin_cartao_fatura_item WHERE baixa_id = $1", [b2]))[0]!.f;
       // Ninguém grava a fatura direto, nem chama as funções dela.
