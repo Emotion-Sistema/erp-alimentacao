@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
-import { reais, type RespostaDoMovimento, type SituacaoDoCaixa } from "@erp/dominio/caixa";
+import { CODIGO_JA_LANCADO, reais, type RespostaDoMovimento, type SituacaoDoCaixa } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto, BotaoExemplos, Campo, Marcador } from "../Campo";
@@ -30,6 +30,8 @@ import { PedirAoGerente } from "./PedirAoGerente";
 import { pendencias, type TipoDeMovimento } from "./pendencias-do-caixa";
 
 
+const OUTRA_PESSOA = "Outra pessoa entrou neste navegador. Entre de novo para continuar.";
+
 type Movimento = NonNullable<SituacaoDoCaixa["sessao"]>["movimentos"][number];
 
 export function InicioDoTurno() {
@@ -38,14 +40,28 @@ export function InicioDoTurno() {
   const [ok, setOk] = useState("");
   const [janela, setJanela] = useState<null | "sangria" | "suprimento" | "fechar">(null);
 
-  const recarregar = useCallback(async (vivo: () => boolean = () => true) => {
+  // O operador desta tela: o da 1ª situação que o servidor mandou. Se outra pessoa entrar neste navegador (outra aba), a
+  // situação passa a vir com o operador dela: a tela avisa e não deixa lançar nada (revisão do PR 754).
+  const operadorDaTela = useRef<number | null>(null);
+  const [operadorVisto, setOperadorVisto] = useState<number | null>(null);
+  const recarregar = useCallback(async (vivo: () => boolean = () => true): Promise<SituacaoDoCaixa | null> => {
     const r = await chamar<SituacaoDoCaixa>("/api/caixa");
-    if (!vivo()) return;
+    if (!vivo()) return null;
     if (r.ok && r.dados) {
+      operadorDaTela.current ??= r.dados.operadorId;
+      setOperadorVisto(operadorDaTela.current);
       setDados(r.dados);
       setErro("");
-    } else setErro(r.mensagem);
+      return r.dados;
+    }
+    setErro(r.mensagem);
+    return null;
   }, []);
+  /** Antes de lançar: a situação de agora ainda é do operador desta tela? (sem resposta, deixa seguir: a pendência protege.) */
+  const mesmoOperador = useCallback(async () => {
+    const d = await recarregar();
+    return d === null || d.operadorId === operadorDaTela.current;
+  }, [recarregar]);
   useEffect(() => {
     let vivo = true;
     void recarregar(() => vivo);
@@ -72,6 +88,7 @@ export function InicioDoTurno() {
   useEffect(() => {
     if (carregado && usuarioId !== null) pendencias.descartarFechados(usuarioId, sessaoId);
   }, [carregado, sessaoId, usuarioId]);
+  const outraPessoa = dados !== null && operadorVisto !== null && dados.operadorId !== operadorVisto;
   const abrirJanela = (j: "sangria" | "suprimento" | "fechar") => (setOk(""), setJanela(j));
   return (
     <div className="cx-tela cx-turno">
@@ -82,7 +99,7 @@ export function InicioDoTurno() {
             {s ? "Seu caixa está aberto. Sangria e suprimento pedem a senha do supervisor ou do gerente." : "Confira a lista, conte o troco da gaveta e abra o caixa."}
           </p>
         </div>
-        {dados && s && (
+        {dados && s && !outraPessoa && (
           <div className="cx-acoes" role="group" aria-label="Ações do caixa">
             <Botao variante="secundario" onClick={() => abrirJanela("suprimento")}>
               <Icone nome="mais" />
@@ -99,6 +116,11 @@ export function InicioDoTurno() {
           </div>
         )}
       </header>
+      {outraPessoa && (
+        <Aviso tipo="perigo" data-testid="outra-pessoa">
+          {OUTRA_PESSOA}
+        </Aviso>
+      )}
       {/* A releitura que falha com o caixa já na tela: o aviso com "Tentar de novo", sem tirar o que está à vista. */}
       {erro && dados && (
         <div className="lp-estado">
@@ -114,7 +136,7 @@ export function InicioDoTurno() {
         </Aviso>
       )}
       <EstadoDaLista carregando={!dados && !erro} erro={dados ? "" : erro} vazio={null} textoCarregando="Carregando o seu caixa..." aoTentarDeNovo={() => void recarregar()}>
-        {dados && !s && (
+        {dados && !s && !outraPessoa && (
           <AbrirCaixa
             dados={dados}
             aoAbrir={(d) => {
@@ -123,7 +145,7 @@ export function InicioDoTurno() {
             }}
           />
         )}
-        {dados && s && (
+        {dados && s && !outraPessoa && (
           <>
             {s.gavetaCheia && (
               <Aviso tipo="atencao">
@@ -153,6 +175,8 @@ export function InicioDoTurno() {
           tipo={janela}
           sessaoId={sessaoId}
           usuarioId={usuarioId}
+          outraPessoa={outraPessoa}
+          mesmoOperador={mesmoOperador}
           aoFechar={fecharJanela}
           aoSalvo={(d, texto) => {
             setJanela(null);
@@ -382,6 +406,8 @@ function JanelaDoMovimento({
   tipo,
   sessaoId,
   usuarioId,
+  outraPessoa,
+  mesmoOperador,
   aoFechar,
   aoSalvo,
   aoRespostaAtrasada,
@@ -389,6 +415,8 @@ function JanelaDoMovimento({
   tipo: TipoDeMovimento;
   sessaoId: number | null;
   usuarioId: number | null;
+  outraPessoa: boolean;
+  mesmoOperador: () => Promise<boolean>;
   aoRespostaAtrasada: () => void;
   aoFechar: (perdeuResposta: boolean) => void;
   aoSalvo: (d: SituacaoDoCaixa, texto: string) => void;
@@ -429,6 +457,15 @@ function JanelaDoMovimento({
     if (!centavos) return setErro("Digite o valor em reais, como 50,00.");
     const conteudo = JSON.stringify([tipo, centavos, motivo.trim(), tipo === "sangria" ? envelope.trim().toUpperCase() : ""]);
     const chaveUsada = chave;
+    // Outra pessoa entrou neste navegador (outra aba): o login agora é o dela; nada é lançado no caixa dela por esta tela.
+    if (outraPessoa) return setErro(OUTRA_PESSOA);
+    setGravando(true);
+    const ok = await mesmoOperador();
+    if (!aberta.current) return;
+    if (!ok) {
+      setGravando(false);
+      return setErro(OUTRA_PESSOA);
+    }
     // Guarda ANTES de enviar: se a janela fechar com o envio no ar (ou a resposta se perder), a pendência fica. Se esta chave
     // já estava pendente (uma tentativa anterior pode ter entrado), fica a de antes.
     const antes = pendencias.ler(tipo, sessaoId);
@@ -439,7 +476,6 @@ function JanelaDoMovimento({
       sessaoId,
       usuarioId,
     );
-    setGravando(true);
     const r = await chamarComRepeticao<RespostaDoMovimento>("/api/caixa/movimento", {
       tipo,
       valorCentavos: centavos,
@@ -451,11 +487,14 @@ function JanelaDoMovimento({
     // A resposta só mexe na pendência se ela ainda é a desta chave.
     const agora = pendencias.ler(tipo, sessaoId);
     const minha = agora?.chave === chaveUsada;
-    // 2xx (gravou ou devolveu o já gravado) e 409 (o anterior já entrou) dizem o que houve com a chave: a pendência some. Outra
-    // recusa (senha errada, dado inválido) só a apaga se a chave foi enviada uma vez só (contado AGORA, não no envio: uma
-    // recusa atrasada não apaga a pendência de um envio mais novo com a mesma chave, que pode ter entrado). O 401 (sessão
-    // vencida) não diz nada sobre a chave: não apaga.
-    if (minha && (r.ok || r.status === 409 || (servidorRespondeu(r) && r.status !== 401 && agora.envios === 1)))
+    // O 409 com o código "ja_lancado": a chave JÁ LANÇOU para este operador (revisão do PR 754). Os outros 409 ("Abra o caixa
+    // antes.", "Chave já usada." de outro operador) não dizem o que houve com a chave.
+    const jaLancado = r.status === 409 && (r.dados as { dados?: { codigo?: string } } | null)?.dados?.codigo === CODIGO_JA_LANCADO;
+    // 2xx (gravou ou devolveu o já gravado) e o "ja_lancado" dizem o que houve com a chave: a pendência some. Outra recusa
+    // (senha errada, dado inválido) só a apaga se a chave foi enviada uma vez só (contado AGORA, não no envio: uma recusa
+    // atrasada não apaga a pendência de um envio mais novo com a mesma chave, que pode ter entrado). O 401 (sessão vencida) e
+    // os outros 409 não apagam.
+    if (minha && (r.ok || jaLancado || (servidorRespondeu(r) && r.status !== 401 && r.status !== 409 && agora.envios === 1)))
       pendencias.gravar(tipo, null, sessaoId, usuarioId);
     if (!aberta.current) {
       // A janela fechou durante o envio: só relê a lista, se a resposta resolveu a pendência deste tipo.
@@ -463,7 +502,7 @@ function JanelaDoMovimento({
       return;
     }
     setGravando(false);
-    if (minha && (r.ok || r.status === 409)) setAvisoPendente(false);
+    if (minha && (r.ok || jaLancado)) setAvisoPendente(false);
     // A chave troca SÓ quando o servidor grava (2xx). Na recusa (4xx) e sem resposta ela fica: o 409 "O lançamento anterior
     // já tinha entrado..." quer dizer que uma tentativa com ela GRAVOU; com chave nova, o toque seguinte, com o valor
     // corrigido, lançaria outro movimento (mesma regra do estoque, revisão do PR 711).
@@ -471,7 +510,7 @@ function JanelaDoMovimento({
     if (!r.ok || !r.dados) {
       setSenha("");
       // O 409 de uma chave que podia ter entrado: leva a pessoa a fechar e conferir a lista (fica até a janela fechar).
-      if (r.status === 409 && (jaPendente || chaveUsada === pendente?.chave)) setConferir(true);
+      if (jaLancado && (jaPendente || chaveUsada === pendente?.chave)) setConferir(true);
       return setErro(r.mensagem);
     }
     aoSalvo(
@@ -506,7 +545,7 @@ function JanelaDoMovimento({
           ) : (
             <Cancelar />
           )}
-          <Botao type="submit" form={idDoForm} variante={conferir ? "secundario" : "primario"} disabled={gravando}>
+          <Botao type="submit" form={idDoForm} variante={conferir ? "secundario" : "primario"} disabled={gravando || outraPessoa}>
             {gravando ? "Lançando..." : `Lançar ${nome.toLowerCase()}`}
           </Botao>
         </>

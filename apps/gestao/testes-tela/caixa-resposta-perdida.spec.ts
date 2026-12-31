@@ -841,7 +841,9 @@ test("outra aba: B entra em outra aba do mesmo navegador; a tela de A recebe a s
     const relida = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/caixa" && r.request().method() === "GET");
     await janela.getByRole("button", { name: "Cancelar" }).click();
     expect(((await (await relida).json()) as { sessao: unknown }).sessao).toBeNull();
-    await expect(page.getByTestId("abrir-caixa")).toBeVisible();
+    // A tela de A vê que o operador mudou: avisa e não mostra o caixa de B (nem o "Abrir o caixa").
+    await expect(page.getByTestId("outra-pessoa")).toHaveText(OUTRA_PESSOA);
+    await expect(page.getByTestId("abrir-caixa")).toHaveCount(0);
     // A entra de novo na 1ª aba: a pendência dele continua.
     await page.context().clearCookies();
     await entrar(page, "caixa");
@@ -851,5 +853,107 @@ test("outra aba: B entra em outra aba do mesmo navegador; a tela de A recebe a s
   } finally {
     if (visitadosAntes === "nenhum") sql(`DELETE FROM menu_preferencia WHERE usuario_id = ${DO_PROGRAMADOR}`);
     else sql(`UPDATE menu_preferencia SET visitados = '${visitadosAntes}'::text[] WHERE usuario_id = ${DO_PROGRAMADOR}`);
+  }
+});
+
+const OUTRA_PESSOA = "Outra pessoa entrou neste navegador. Entre de novo para continuar.";
+const DO_PROGRAMADOR = "(SELECT id FROM usuario WHERE login = 'programador')";
+/** Fecha o caixa que o programador deixou aberto (repetição ou outro arquivo). */
+function fecharOCaixaDoProgramador() {
+  sql(`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
+    SELECT id, 0, '{}', 0, '{}', 'tela-409-' || id, operador_id FROM caixa_sessao WHERE fechada_em IS NULL AND operador_id = ${DO_PROGRAMADOR}`);
+  sql(`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE fechada_em IS NULL AND operador_id = ${DO_PROGRAMADOR}`);
+}
+/**
+ * B (o programador) entra numa 2ª aba do MESMO navegador (o login dele vale para as duas abas) e, com `comCaixa`, abre o
+ * caixa dele num terminal fictício. Devolve o que desfazer no fim (fechar o caixa, desativar o terminal, as telas
+ * visitadas do programador como eram: o teste do programador em caixa.spec.ts conta os links do menu).
+ */
+async function bEntraEmOutraAba(page: Page, comCaixa: boolean) {
+  fecharOCaixaDoProgramador();
+  const visitadosAntes = consultar(`SELECT coalesce((SELECT visitados::text FROM menu_preferencia WHERE usuario_id = ${DO_PROGRAMADOR}), 'nenhum')`);
+  const nomeDoTerminal = `Caixa 409 ${Date.now().toString(36)}`;
+  sql(`INSERT INTO caixa_terminal (unidade_id, nome) SELECT unidade_id, '${nomeDoTerminal}' FROM caixa_terminal ORDER BY id LIMIT 1`);
+  const terminal = Number(consultar(`SELECT id FROM caixa_terminal WHERE nome = '${nomeDoTerminal}'`));
+  const desfazer = () => {
+    fecharOCaixaDoProgramador();
+    sql(`INSERT INTO caixa_terminal_estado (terminal_id, ativo, por) SELECT ${terminal}, false, id FROM usuario WHERE login = 'gerente'`);
+    if (visitadosAntes === "nenhum") sql(`DELETE FROM menu_preferencia WHERE usuario_id = ${DO_PROGRAMADOR}`);
+    else sql(`UPDATE menu_preferencia SET visitados = '${visitadosAntes}'::text[] WHERE usuario_id = ${DO_PROGRAMADOR}`);
+  };
+  const outra = await page.context().newPage();
+  await page.context().clearCookies();
+  await entrar(outra, "programador", true);
+  if (comCaixa) {
+    const sit = await (await outra.request.get("/api/caixa")).json();
+    const r = await outra.request.post("/api/caixa/abrir", { data: { terminalId: terminal, fundo: { "5000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-409-abrir-${Date.now()}` } });
+    expect(r.ok(), await r.text()).toBeTruthy();
+  }
+  await outra.close();
+  return desfazer;
+}
+const movimentosDoProgramador = () =>
+  consultar(`SELECT count(*) FROM caixa_movimento m JOIN caixa_sessao s ON s.id = m.sessao_id WHERE s.operador_id = ${DO_PROGRAMADOR} AND s.fechada_em IS NULL`);
+
+for (const comCaixa of [true, false]) {
+  test(`409 com código: A tem a pendência, B entra em outra aba ${comCaixa ? "COM" : "SEM"} caixa; o envio de A sai com o login de B e o 409 ${comCaixa ? '"Chave já usada."' : '"Abra o caixa antes."'} não apaga a pendência; 1 suprimento`, async ({ page }) => {
+    test.setTimeout(150_000);
+    await abrirComTresNotas(page);
+    const chave = await suprimentoSemResposta(page, `Troco do 409 ${comCaixa ? "com" : "sem"} caixa`);
+    // A situação de A, como a tela a viu por último (a conferência do operador antes de lançar vê esta: a corrida).
+    const deA = await (await page.request.get("/api/caixa")).json();
+    const desfazer = await bEntraEmOutraAba(page, comCaixa);
+    try {
+      await page.route(
+        (u) => u.pathname === "/api/caixa",
+        (r) => (r.request().method() === "GET" ? r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(deA) }) : r.continue()),
+      );
+      const janela = page.getByTestId("janela-movimento");
+      await page.getByRole("button", { name: "Suprimento" }).click();
+      await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+      await janela.getByTestId("login-autoriza").fill("supervisor");
+      await janela.getByTestId("senha-autoriza").fill(SENHA);
+      const [envio] = await Promise.all([page.waitForRequest("**/api/caixa/movimento"), janela.getByRole("button", { name: "Lançar suprimento" }).click()]);
+      expect((envio.postDataJSON() as { chave: string }).chave).toBe(chave);
+      await expect(janela.getByText(comCaixa ? "Chave já usada." : "Abra o caixa antes.")).toBeVisible();
+      await expect(janela.getByTestId("fechar-e-conferir")).toHaveCount(0);
+      expect(movimentosDoProgramador()).toBe("0");
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      // A entra de novo nesta aba: a pendência continua; lançar devolve o já gravado.
+      await page.context().clearCookies();
+      await entrar(page, "caixa");
+      await page.goto("/caixa");
+      await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+      await reabrirELancar(page, "50,00", chave);
+    } finally {
+      desfazer();
+    }
+  });
+}
+
+test("a aba antiga de A não lança no caixa de B: B entrou em outra aba; a conferência do operador antes de lançar avisa e nada é enviado", async ({ page }) => {
+  test.setTimeout(150_000);
+  await abrirComTresNotas(page);
+  const desfazer = await bEntraEmOutraAba(page, true);
+  try {
+    const envios: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && new URL(r.url()).pathname === "/api/caixa/movimento") envios.push(r.url());
+    });
+    // A tela de A ainda mostra o caixa de A; ele abre o suprimento e lança.
+    const janela = page.getByTestId("janela-movimento");
+    await page.getByRole("button", { name: "Suprimento" }).click();
+    await preencher(janela, "50,00", "Troco na aba antiga");
+    await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+    await expect(janela.getByText(OUTRA_PESSOA)).toBeVisible();
+    await expect(janela.getByRole("button", { name: "Lançar suprimento" })).toBeDisabled();
+    await expect(page.getByTestId("outra-pessoa")).toHaveText(OUTRA_PESSOA);
+    // Nada foi enviado, e o caixa de B continua sem movimento.
+    await page.waitForTimeout(500);
+    expect(envios).toHaveLength(0);
+    expect(movimentosDoProgramador()).toBe("0");
+    expect(contar("suprimento")).toBe("0:0");
+  } finally {
+    desfazer();
   }
 });

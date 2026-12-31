@@ -189,7 +189,12 @@ describe("sangria e suprimento", () => {
     // Nem com outro motivo.
     expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { ...d, motivo: "Outro motivo" }))).message).toMatch(/já tinha entrado, com outro valor, motivo ou envelope/);
     // Nem com outro tipo.
-    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "suprimento", valorCentavos: 3000, motivo: "Cofre", autorizacao: sup, chave: d.chave }))).message).toMatch(/Chave já usada/);
+    const outroTipo = await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "suprimento", valorCentavos: 3000, motivo: "Cofre", autorizacao: sup, chave: d.chave }));
+    expect(outroTipo.message).toMatch(/Chave já usada/);
+    // O código explícito "ja_lancado" (a tela só apaga a pendência com ele) vai só no 409 em que a chave já lançou para este
+    // operador; o "Chave já usada." não o leva.
+    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { ...d, valorCentavos: 3001 }))).dados).toEqual({ codigo: "ja_lancado" });
+    expect(outroTipo.dados).toBeUndefined();
     expect((await situacaoDoCaixa(db, caixa)).sessao!.movimentos).toHaveLength(3);
     // Sem caixa aberto não lança.
     expect((await erroDe(lancarMovimentoDoCaixa(db, await novoCaixa(), { ...d, chave: ch() }))).message).toMatch(/Abra o caixa/);

@@ -82,6 +82,12 @@ export type SituacaoDoCaixa = {
    */
   operadorId: number;
 };
+/**
+ * O código explícito do 409 em que a chave JÁ LANÇOU um movimento para este operador, neste turno (vai em `dados.codigo`): a
+ * tela do caixa só apaga a pendência com 2xx ou com este código. Os outros 409 ("Abra o caixa antes.", "Chave já usada." de
+ * outro operador) não dizem o que houve com a chave (revisão do PR 754).
+ */
+export const CODIGO_JA_LANCADO = "ja_lancado";
 /** `repetido`: a chave já tinha lançado este mesmo movimento; nada entrou de novo (a resposta de antes se perdeu). */
 export type RespostaDoMovimento = SituacaoDoCaixa & { repetido?: true };
 

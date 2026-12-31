@@ -24,7 +24,7 @@ import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { conferirAutorizacaoDoCelular, consumirAutorizacao } from "./caixa-autorizacao";
 import { vigiarDiferenca } from "./caixa-vigia";
-import { CARGOS_AVISADOS_DA_TOLERANCIA, CHECKLIST_PADRAO, DINHEIRO, LIMITE_GAVETA_PADRAO, TOLERANCIA_PADRAO, MAX_POR_CEDULA, reais, somarContagem, type AjustesDoCaixa, type Contagem, type RespostaDoMovimento, type SessaoDoCaixa, type SituacaoDoCaixa } from "./caixa-comum";
+import { CARGOS_AVISADOS_DA_TOLERANCIA, CHECKLIST_PADRAO, CODIGO_JA_LANCADO, DINHEIRO, LIMITE_GAVETA_PADRAO, TOLERANCIA_PADRAO, MAX_POR_CEDULA, reais, somarContagem, type AjustesDoCaixa, type Contagem, type RespostaDoMovimento, type SessaoDoCaixa, type SituacaoDoCaixa } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
@@ -444,7 +444,7 @@ function conferirRepeticaoDoMovimento(ja: LancadoComAChave, quem: Ator, sessaoId
   // Outro valor, motivo ou envelope (a sangria que trocou de envelope depois da resposta perdida): o anterior JÁ ENTROU
   // (revisão do PR 732; antes, o envelope trocado só dizia "Chave já usada.").
   if (ja.valor !== d.valorCentavos || ja.motivo !== d.motivo || (ja.numero ?? "").toUpperCase() !== (d.envelope ?? "").toUpperCase())
-    throw new ErroDeRegra("conflito", MSG_JA_ENTROU);
+    throw new ErroDeRegra("conflito", MSG_JA_ENTROU, { codigo: CODIGO_JA_LANCADO });
 }
 
 /** Sangria (tirar dinheiro) ou suprimento (pôr troco). Repetir com a mesma chave não lança de novo. */
