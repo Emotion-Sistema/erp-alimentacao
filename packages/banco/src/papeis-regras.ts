@@ -56,6 +56,66 @@ export const SEGREDOS_FORA_DO_WORKER: Record<string, string[]> = {
 /** Os segredos do login da equipe: nenhum papel além da gestão lê (Segurança S9). */
 export const SEGREDOS_DE_USUARIO = ["senha_hash", "codigo_hash", "totp_segredo", "totp_pendente", "totp_ultimo_passo"] as const;
 
+/**
+ * Identidade, sessão e permissão (Segurança S11, achado da revisão do PR 790): o worker não grava em nenhuma destas tabelas. Com
+ * a escrita na `sessao`, o worker invadido criava uma sessão de sócio (token próprio, segundo fator já conferido) e entrava na
+ * gestão como qualquer pessoa da equipe. As únicas exceções (ESCRITAS_DE_IDENTIDADE_DO_WORKER) são as que as tarefas dele fazem,
+ * só na operação e nas colunas que usam.
+ */
+export const IDENTIDADE_SEM_ESCRITA_DO_WORKER: string[] = [
+  "caixa_autorizacao_pedido", "caixa_autorizacao_resposta", "caixa_autorizacao_uso", "caixa_autorizacao_visto", "caixa_sessao",
+  "cliente_aceite", "cliente_codigo", "cliente_conta", "cliente_conta_fim", "cliente_convenio_decisao", "cliente_convenio_fim",
+  "cliente_convenio_pedido", "cliente_dados", "cliente_evento", "cliente_funcionario", "cliente_funcionario_fim", "cliente_sessao",
+  "equipe_autorizacao", "equipe_autorizacao_retirada", "equipe_modelo_autorizacao", "estacao", "estacao_presenca", "estacao_tela",
+  "funcionario_desconto_chave", "loja_codigo_funcionario", "loja_codigo_tentativa", "mesa_qr", "mesa_sessao", "mesa_sessao_evento",
+  "perfil", "sessao", "usuario_perfil",
+];
+/** O que o worker grava nelas, e só isso (o SQL de cada uma, na ordem da lista). */
+export const ESCRITAS_DE_IDENTIDADE_DO_WORKER: string[] = [
+  // A limpeza curta (limparDadosCurtosDaLoja): os códigos de entrada de mais de um dia.
+  "GRANT DELETE ON cliente_codigo TO erp_worker",
+  // O código de funcionário da loja que venceu (marcarCodigosDaLojaVencidos): só o fim.
+  "GRANT UPDATE (encerrado_em, encerramento) ON loja_codigo_funcionario TO erp_worker",
+  // O pedido da mesa pago pelo Pix que vai à cozinha (enviarRodadaNaTrx): o "enviado" do celular (RC-20).
+  "GRANT INSERT (sessao_id, tipo, por) ON mesa_sessao_evento TO erp_worker",
+];
+/**
+ * As funções SECURITY DEFINER (fora as de gatilho) que o worker executa (Segurança S11): só as das tarefas dele. A cada
+ * implantação o worker perde o EXECUTE em todas as outras, inclusive nas que nascerem depois (a regra se inverteu: antes ele
+ * executava todas, menos as tiradas uma a uma). As funções comuns (sem SECURITY DEFINER) continuam: rodam com as permissões do
+ * próprio worker e não dão nada a mais; as de gatilho não se chamam direto.
+ */
+export const FUNCOES_DO_WORKER: string[] = [
+  "capacidade_por_quem_entrou(integer)", // a estimativa de tempo (acompanharEstimativas)
+  "cartao_presencial_mp_linha(text)", // a maquininha (consultar e devolver)
+  "cartao_presencial_simulador_cancelar(text)", // a maquininha simulada (cancelar a ordem que ficou incerta)
+  "cartao_presencial_simulador_consultar(text)", // a maquininha simulada (consultar)
+  "clube_avisos_de_vencimento(integer)",
+  "clube_carrinhos_vencer()",
+  "clube_codigos_comanda_limpar()",
+  "clube_entradas_vencer(integer)",
+  "clube_membro_ativo(integer)",
+  "clube_mesa_descontos(integer)", // a conta (o vigia do caixa e a nota)
+  "clube_pontos_vencer(integer)",
+  "clube_presente_item_do_pedido(integer)",
+  "clube_presente_sentimos_falta_dar(integer, text)",
+  "clube_presentes_candidatas(integer, integer, integer)",
+  "clube_recebe_ofertas(integer)",
+  "empresa_orcamento_limpar()",
+  "loja_autor_tecnico()",
+  "loja_convenio_pessoa_ativa(integer, integer)",
+  "loja_estorno_confirmar(integer, text, integer, integer, text, integer)", // a devolução online
+  "loja_fatura_online_confere(integer, integer, integer, integer, integer)", // o gatilho do pagamento online na fatura
+  "loja_funcionario_da_conta(integer)", // as entradas da conta (o desconto)
+  "loja_na_entrega_telefones_vencer(integer)",
+  "loja_pedidos_anonimizar(integer)",
+  "mesa_chamados_em_aberto(integer)",
+  "pedido_item_para_quem_limpar(integer)",
+  "totem_autor_tecnico()",
+  "totem_sinal_vigiar()",
+];
+const listaSql = (x: string[]) => x.map((n) => `'${n}'`).join(", ");
+
 export const PERMISSOES_DAS_TABELAS = `
     GRANT USAGE ON SCHEMA public TO erp_app, erp_worker;
     GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO erp_app, erp_worker;
@@ -601,6 +661,29 @@ export const PERMISSOES_DAS_TABELAS = `
         REVOKE INSERT, UPDATE ON produto_sem_venda_ronda, produto_sem_venda, produto_sem_venda_fim FROM erp_app;
       END IF;
     END $vp0204$;
+    -- Segurança S11 (achado da revisão do PR 790): o worker não grava em identidade, sessão nem permissão (só o que as tarefas
+    -- dele fazem, ESCRITAS_DE_IDENTIDADE_DO_WORKER) e só executa as funções SECURITY DEFINER da lista dele (FUNCOES_DO_WORKER).
+    -- Fica no FIM, depois de todas as permissões de cima: tira o que elas deram. Com a condição (a tabela ou a função existe),
+    -- para os testes das migrações de antes.
+    DO $s11$
+    DECLARE t text; f record;
+    BEGIN
+      FOREACH t IN ARRAY ARRAY[${listaSql(IDENTIDADE_SEM_ESCRITA_DO_WORKER)}] LOOP
+        IF to_regclass('public.' || t) IS NOT NULL THEN EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON %I FROM erp_worker', t); END IF;
+      END LOOP;
+      FOREACH t IN ARRAY ARRAY[${ESCRITAS_DE_IDENTIDADE_DO_WORKER.map((g) => `'${g.replace(/'/g, "''")}'`).join(", ")}] LOOP
+        IF to_regclass('public.' || split_part(split_part(t, ' ON ', 2), ' ', 1)) IS NOT NULL THEN EXECUTE t; END IF;
+      END LOOP;
+      FOR f IN SELECT p.oid::regprocedure AS r FROM pg_proc p
+               WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.prosecdef AND p.prorettype <> 'trigger'::regtype
+                 AND p.oid <> ALL (ARRAY(SELECT to_regprocedure(x) FROM unnest(ARRAY[${listaSql(FUNCOES_DO_WORKER)}]::text[]) x WHERE to_regprocedure(x) IS NOT NULL)::oid[])
+      LOOP
+        EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM erp_worker', f.r);
+      END LOOP;
+      FOREACH t IN ARRAY ARRAY[${listaSql(FUNCOES_DO_WORKER)}] LOOP
+        IF to_regprocedure(t) IS NOT NULL THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO erp_worker', to_regprocedure(t)); END IF;
+      END LOOP;
+    END $s11$;
 `;
 
 /**
