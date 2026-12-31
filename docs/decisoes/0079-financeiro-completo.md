@@ -1100,20 +1100,20 @@ As D71 a D85 são do PR 11 (taxas e valores a receber, PR 785, aberto ao mesmo t
   fornecedor usado.
 
 ### Hipóteses deste adendo (escolhas do construtor; aguardam o "ok" do coordenador e do responsável)
-As D71 a D85 são do PR 11 (PR 785), as D86 a D89 do resumo das contas a pagar (PR 786) e as D90 a D95 do PR 13 (importar o
-extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D96.
-- **D96. O prazo:** de 0 (paga no dia da entrada) a 180 dias, contado do dia da entrada no fuso da loja, como os 30 dias. Vale
+As D71 a D85 são do PR 11 (PR 785), as D86 a D89 do resumo das contas a pagar (PR 786) e as D90 a D99 do PR 13 (importar o
+extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
+- **D100. O prazo:** de 0 (paga no dia da entrada) a 180 dias, contado do dia da entrada no fuso da loja, como os 30 dias. Vale
   o prazo cadastrado quando a conta nasce (o worker passa de 5 em 5 minutos): mudar o prazo depois não muda as contas que já
   nasceram. O fornecedor desativado continua com o prazo dele.
-- **D97. O aviso "confira o vencimento"** é de prioridade normal (a conta vence em 30 dias; o resumo e os avisos de vencimento
+- **D101. O aviso "confira o vencimento"** é de prioridade normal (a conta vence em 30 dias; o resumo e os avisos de vencimento
   cuidam do resto) e some sozinho quando o financeiro muda a conta à mão (uma versão nova que não é a da compra) ou a cancela. A
   correção de custo, que dá uma versão nova pela compra, não o resolve.
-- **D98. O aviso da compra sem valor** é urgente (a compra está fora das contas a pagar), um por entrada, só para as entradas
+- **D102. O aviso da compra sem valor** é urgente (a compra está fora das contas a pagar), um por entrada, só para as entradas
   dadas desde que o financeiro começou (`fin_compra_inicio`, D40), e some sozinho também quando a entrada é desfeita (ou quando
   vem o aviso das 3 falhas daquela entrada). A entrada sem fornecedor (doação, troca) continua sem conta e sem aviso.
-- **D99. Quem cadastra o prazo** é quem já cuida dos fornecedores (`cadastros.gerenciar`, o gerente também); quem só vê os
+- **D103. Quem cadastra o prazo** é quem já cuida dos fornecedores (`cadastros.gerenciar`, o gerente também); quem só vê os
   cadastros vê o prazo (não é dado pessoal). Quem salva o fornecedor sem mandar o campo deixa o prazo como estava.
-- **D100. Na lista dos fornecedores**, a coluna "Prazo de pagamento" começa escondida (o botão Colunas mostra); o cartão do
+- **D104. Na lista dos fornecedores**, a coluna "Prazo de pagamento" começa escondida (o botão Colunas mostra); o cartão do
   celular mostra o prazo quando há.
 
 ### Evidência
