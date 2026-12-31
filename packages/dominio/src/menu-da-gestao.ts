@@ -90,6 +90,8 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/financeiro/faturas", texto: "Faturas das empresas", curto: "Faturas", acao: "financeiro.ver", icone: "calendario" },
       { caminho: "/financeiro/motoboys", texto: "A pagar aos motoboys", curto: "Motoboys", acao: "financeiro.ver", icone: "moto" },
       { caminho: "/financeiro/faturamento", texto: "Faturamento", acao: "faturamento.ver", icone: "recibo" },
+      // Resultado do mês (E30 PR 18, decisão 0079): por competência e por caixa, por frente; todo número abre a origem.
+      { caminho: "/financeiro/resultado", texto: "Resultado do mês", curto: "Resultado", acao: "financeiro.ver", icone: "folha" },
     ],
   },
   {

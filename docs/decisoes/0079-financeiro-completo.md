@@ -1148,3 +1148,113 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   180; as chaves; quem grava o quê; nada muda nem se apaga; os resolvidos; a volta recusada com prazo cadastrado, com marca e com
   um prazo gravado ao mesmo tempo.
 - Telas: `cadastros.spec.ts` (o prazo recusado fora do limite e salvo) e `ajuda-nos-campos.spec.ts` (9 campos com ajuda na gaveta).
+
+## Adendo do PR 18 (31/12/2026): o Resultado do mês (H2, H14, H15 e H19 do plano)
+### Decisão
+- **Só leitura, sem migração** (nenhuma tabela, vista ou índice novo; a 0236 não foi usada). Um resultado **gerencial**: não é
+  demonstração contábil nem fiscal (o contador continua com o pacote da E31; as perguntas C2, C3 e C4 seguem abertas e só mudam
+  onde uma linha aparece, não a conta).
+- **Cada número sai de registros de origem** (`financeiro-resultado.ts`): cada registro tem a linha, o dia, o valor em centavos
+  com sinal (entra +, sai −) e a parte de cada frente, que soma exatamente o valor. A linha é a soma dos registros dela; a
+  origem é a lista deles. A mesma função monta os dois, então **todo número abre a origem** e a soma da lista é o número (a tela
+  confere e, se mudou, avisa e atualiza).
+- **As fontes, todas já gravadas:** as vendas e devoluções dos fechamentos de caixa **já lançados** no Faturamento e dos dias sem
+  caixa lançados (E21, PR 10); as taxas do previsto de cada venda no cartão (PR 11); o custo gravado na baixa por ficha técnica
+  e as perdas do estoque (E09, E11); as contas a pagar, os pagamentos e os estornos (PRs 2 a 6); o rateio da despesa fixa da
+  versão que gerou a conta (PR 7); a conta da prestação do motoboy (PR 8); o pró-labore e o aporte que pagou uma conta (PR 9);
+  a sorveteria (E21).
+- **Seções:** Receitas (vendas menos devoluções; no caixa, também o recebido da conta dos funcionários e das faturas das
+  empresas; a sobra ou falta dos caixas) · Custo das vendas (na competência, o custo da baixa e as perdas; nos dois, as contas do
+  grupo Custo das vendas) · Despesas da operação (as taxas do cartão e as contas pelo plano de contas, por grupo e categoria) =
+  **Resultado da operação** · abaixo dele, o **pró-labore** e os **investimentos** = **Resultado do mês**. Aportes e retiradas
+  ficam fora (H19). A **sorveteria** vem à parte, fora de todos os números (decisão 0046). As compras do estoque do mês aparecem
+  só como informação, fora da soma (D114).
+- **Permissões:** `financeiro.ver` para o resultado e a origem (os sócios, o administrador, o financeiro e o programador); o
+  gerente que não é sócio, o caixa, o supervisor, o atendente, a cozinha, o motoboy e o contador são recusados, com a recusa na
+  auditoria (decisão 0041), antes de qualquer leitura (o pedido inválido também é 403). O pró-labore de cada sócio, com o nome,
+  só para quem tem `financeiro.socios` (R6); para os outros, a linha somada e sem nome, e a origem dela é recusada (403 na
+  auditoria). Sem ação nova (H26). Rotas: `GET /api/financeiro/resultado` e `GET /api/financeiro/resultado/origem` (no
+  `matriz-api.teste.ts`).
+- **Tela** `/financeiro/resultado` (modelo Painel, decisão 0042, inventário 79; no menu agrupado e no aplicativo Financeiro):
+  competência ou caixa, o mês anterior e o seguinte (até o de hoje), os números do mês, as pendências, a tabela por frente
+  (cozinha, cafeteria, delivery, comum e total) com o total de cada seção, o resultado da operação e o do mês; cada valor abre a
+  gaveta da origem (a linha inteira ou só a parte de uma frente).
+
+### Hipóteses deste PR (escolhas pela recomendação; aguardam o "ok" do coordenador e do responsável)
+Os números até a D110 já estão usados (na main e no PR 13, importar o extrato, PR 787, aberto ao mesmo tempo): este adendo
+segue da D111.
+- **D111. O que entra em cada regime (H2).** **Competência:** a venda no dia em que o Pago foi gravado (D70) e a devolução no dia
+  dela; a taxa do cartão no dia da venda (na devolução, a taxa volta no dia da devolução); o custo no dia da baixa; a conta a
+  pagar no mês de competência da versão que vale (sem as canceladas); juros, multa e desconto no dia do pagamento; o pró-labore
+  no dia dele. **Caixa:** o dinheiro e o Pix no dia; o cartão e o vale no dia em que caem (o previsto que vale, PR 11), com a
+  taxa no mesmo dia (a devolução cai junto, D79); a conta do funcionário quando ele paga (no dia, ou quando o cartão cai); a
+  fatura da empresa no dia do recebimento; a conta a pagar no dia do pagamento registrado; a conta paga pelo sócio no dia do
+  aporte (D118); o pró-labore no dia. A baixa do estoque e as perdas não entram no caixa (não é dinheiro saindo): no caixa
+  conta o pagamento das compras.
+- **D112. O arredondamento entre as frentes (o maior resto):** cada frente recebe a parte inteira, para baixo, de |valor| × peso
+  ÷ soma dos pesos; os centavos que sobram (sempre menos que o número de frentes com peso) vão, um a um, para as de maior resto;
+  empate no resto, na ordem cozinha, cafeteria, delivery, comum; valor negativo é o espelho do positivo (a devolução desfaz
+  exatamente a venda). Conta em inteiros grandes (sem perder precisão). O rateio da despesa fixa usa os centésimos de ponto
+  como peso (somam 10000); a venda usa o valor dos itens. A soma das frentes é sempre o total, sem sobrar nem faltar centavo.
+- **D113. A frente da venda (H14):** o pedido do canal delivery vai inteiro para o delivery; o da loja (mesa, balcão, retirada,
+  totem), pelo valor dos itens de cada área (a área do tipo de produção: cozinha ou cafeteria). O item sem tipo de produção (a
+  bebida da geladeira, o combo) segue o resto do pedido; o pedido sem nenhum item com área vai para a cozinha. A taxa do cartão
+  e o custo da baixa do pedido vão na mesma proporção da venda dele (H14: "descontos e taxas repartidos pelo valor dos itens").
+- **D114. As compras recebidas no estoque (PR 6) ficam fora da competência:** o custo delas entra pela baixa, quando a mercadoria
+  é vendida (H15); contar a conta também seria contar duas vezes. A tela mostra o total delas à parte ("fora da soma"). No caixa
+  entra o pagamento delas, na categoria (grupo Custo das vendas). As outras contas do grupo Custo das vendas (lançadas à mão,
+  sem entrada no estoque) entram nos dois.
+- **D115. As perdas do estoque** em linha própria (H15), no dia da perda, sem as desfeitas; a frente é a área do estoque quando
+  o movimento é todo da cozinha ou da cafeteria; senão, comum. O consumo sem pedido não existe hoje (só o pedido baixa por
+  ficha); se um dia existir, entra no PR que o criar.
+- **D116. A conta da prestação do motoboy (PR 8) vai inteira para o delivery** (é custo da entrega). As outras contas sem rateio,
+  "comum" (D46).
+- **D117. Juros, multa e desconto do pagamento** entram no dia do pagamento nos dois regimes, nas categorias fixas Juros, Multas e
+  Descontos obtidos (H20; o desconto soma), na frente da conta (o rateio da despesa fixa, o delivery do motoboy ou comum).
+- **D118. A conta paga com o dinheiro do sócio** (o aporte em vigor que pagou a conta, R9, D58): no caixa, sai no dia do aporte, na
+  categoria da conta; o aporte em si fica fora (H19). Quem não tem `financeiro.socios` lê "paga com o dinheiro de um sócio", sem o
+  nome. Quando o PR 6b gravar o pagamento "pelo sócio" na própria conta, o resultado passa a ler dali (para não contar duas vezes).
+- **D119. O pró-labore** fica comum, em linha própria abaixo do resultado da operação (H19); o nome de cada sócio e a origem, só
+  com `financeiro.socios`.
+- **D120. A sobra ou a falta dos caixas** entra em Receitas, comum, no dia do fechamento (a linha "Diferença do caixa" do
+  Faturamento).
+- **D121. A venda no cartão sem taxa cadastrada (R4):** a taxa dela não entra (nunca vira zero) e, no caixa, a venda também não
+  (sem taxa não há o dia em que o dinheiro cai). A tela avisa quantas são e o bruto (as vendas do mês, pelo dia da venda). A que
+  o sistema ainda está calculando em Valores a receber também é avisada.
+- **D122. A conta do funcionário e a fatura das empresas:** na competência já estão em Vendas, no dia da venda; no caixa entram
+  quando são pagas, como comum (o pagamento não volta aos itens das vendas).
+- **D123. Os investimentos** (o grupo Investimentos, Equipamentos) ficam abaixo do resultado da operação, ao lado do pró-labore,
+  até o contador responder a C2 (só muda onde a linha aparece).
+- **D124. O mês é o da loja** (no fuso dela, como o Faturamento): de 2020 até o de hoje (o futuro é recusado); o de hoje mostra "o
+  mês ainda não terminou". A tela abre no mês de hoje, por competência.
+- **D125. O custo da baixa entra no dia da baixa** (a liberação para a produção), mesmo que o fechamento do caixa daquela venda
+  ainda não tenha entrado no Faturamento: a tela avisa os fechamentos que esperam. O cancelamento devolve o custo (a volta ao
+  estoque) no dia dele.
+- **D126. O que não valeu não conta em mês nenhum:** o pagamento estornado, a perda desfeita, o pró-labore e o aporte estornados
+  e a conta cancelada saem dos números (como no Faturamento e em Contas a pagar), em vez de virarem um movimento contrário no mês
+  do estorno.
+- **D127. Só o que já está no financeiro:** a venda entra quando o fechamento conferido é lançado (como no Faturamento); o
+  fechamento que espera aparece como pendência.
+- **D128. As linhas fixas do regime aparecem sempre** (mesmo zeradas); as do plano de contas, só com algum registro. A origem traz
+  até 500 registros; o total vem sempre inteiro.
+
+### Limites conhecidos
+- O estoque não tem loja (um só estoque; várias lojas ficam fora da E30): as perdas são as do estoque inteiro.
+- A leitura soma o mês inteiro a cada abertura (sem índice novo); não foi medida com o volume de um ano de vendas.
+
+### Evidência
+- `packages/dominio/testes/financeiro-resultado.teste.ts` (10 testes, num banco só do arquivo, a gestão e o worker nos papéis de
+  verdade): a regra do arredondamento (exemplos e 20.000 sorteios com semente fixa contra uma conta escrita à parte); quem vê,
+  cargo por cargo, com a recusa na auditoria; o pró-labore com e sem nome, o estornado fora, a origem recusada para o
+  administrador e o financeiro; aportes e retiradas fora; o mês sem dados; a virada do mês no fuso da loja (23:59:59,999 e 00:00,
+  venda e custo) e o fechamento que espera; a venda devolvida em outro mês (competência, caixa, dinheiro e crédito com a taxa);
+  a despesa fixa rateada (33,33% + 33,33% + 33,34% de R$ 10.000,01), a sem rateio, a avulsa e o motoboy; juros, multa e
+  desconto; a compra do estoque fora da competência e dentro do caixa; a sorveteria à parte; e a **força bruta** (semente fixa:
+  4 caixas e 36 vendas pelo caminho de verdade espalhadas por três meses, delivery, devoluções, quitações, totem e loja online,
+  perdas, compras, 18 contas avulsas com mudanças, 3 despesas fixas com rateio sorteado, pagamentos parciais com juros, multa e
+  desconto, estornos, cancelamentos, aportes pagando contas, pró-labore, aportes e retiradas): os três meses, nos dois regimes,
+  cada linha e cada frente iguais à soma calculada à parte das tabelas de origem; as vendas iguais às linhas do Faturamento e o
+  delivery igual ao canal delivery delas; a soma das frentes igual ao total; a origem de cada número (inteira e por frente) igual
+  ao número.
+- `apps/gestao/testes/matriz-api.teste.ts` (as 2 rotas, cargo por cargo); `apps/gestao/testes-tela/resultado-do-mes.spec.ts` (o
+  financeiro, o sócio, o caixa, o administrador, o gerente e o celular).

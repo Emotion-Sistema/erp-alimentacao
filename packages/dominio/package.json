@@ -35,6 +35,7 @@
     "./socios": "./src/financeiro-socios-comum.ts",
     "./boleto": "./src/boleto-comum.ts",
     "./financeiro-contas": "./src/financeiro-contas-comum.ts",
+    "./resultado": "./src/financeiro-resultado-comum.ts",
     "./convenios": "./src/convenios-comum.ts",
     "./pix": "./src/pix-comum.ts",
     "./fiscal": "./src/fiscal-comum.ts",
