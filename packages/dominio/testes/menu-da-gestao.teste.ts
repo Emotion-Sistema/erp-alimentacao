@@ -61,14 +61,16 @@ describe("menu agrupado (decisão 0042)", () => {
     // As de quem faz o trabalho (caixa, entregas), mais a conferência das entradas no Clube (exclusiva de sócios, gerente e
     // programador, decisão 0072, H44: fica entre as exclusivas só para não ir ao administrador pelo TUDO), a aba dos sócios
     // (exclusiva de sócios e programador, decisão 0072, parte 7) e as Configurações, que abrem com qualquer uma das ações das
-    // seções (uma delas, a regra do motoboy, só dos sócios; decisão 0073).
-    expect(comExclusiva).toEqual(["/caixa", "/caixa/receber", "/caixa/funcionario", "/entregas", "/clube/entradas", "/clube/membros", "/configuracoes"]);
-    const deQuemFaz = comExclusiva.filter((c) => c !== "/clube/entradas" && c !== "/clube/membros" && c !== "/configuracoes");
+    // seções (uma delas, a regra do motoboy, só dos sócios; decisão 0073) e o movimento dos sócios (só sócios e programador,
+    // decisão 0079, resposta R6).
+    expect(comExclusiva).toEqual(["/caixa", "/caixa/receber", "/caixa/funcionario", "/entregas", "/financeiro/socios", "/clube/entradas", "/clube/membros", "/configuracoes"]);
+    const deQuemFaz = comExclusiva.filter((c) => !["/clube/entradas", "/clube/membros", "/configuracoes", "/financeiro/socios"].includes(c));
     for (const cargo of CARGOS.filter(usaMenuAgrupado)) {
       const caminhos = menuAgrupadoDoCargo(cargo).flatMap((g) => g.itens.map((i) => i.caminho));
       for (const c of deQuemFaz) expect(caminhos.includes(c), `${cargo} ${c}`).toBe(cargo === "programador");
       expect(caminhos.includes("/clube/entradas"), `${cargo} /clube/entradas`).toBe(["dono", "gerente_geral", "gerente", "programador"].includes(cargo));
       expect(caminhos.includes("/clube/membros"), `${cargo} /clube/membros`).toBe(["dono", "gerente_geral", "programador"].includes(cargo));
+      expect(caminhos.includes("/financeiro/socios"), `${cargo} /financeiro/socios`).toBe(["dono", "gerente_geral", "programador"].includes(cargo));
     }
   });
 
@@ -88,6 +90,9 @@ describe("menu agrupado (decisão 0042)", () => {
     expect(nomes("gerente_geral")).toEqual(expect.arrayContaining(["Convênios de empresas", "Faturas das empresas"]));
     expect(nomes("gerente_geral")).toContain("Contas");
     expect(nomes("dono")).toEqual(nomes("gerente_geral"));
+    // Movimento dos sócios (E30 PR 9b, decisão 0079, resposta R6): só os sócios e o programador; nem o administrador nem o gerente.
+    for (const c of ["dono", "gerente_geral", "programador"] as const) expect(nomes(c), c).toContain("Movimento dos sócios");
+    for (const c of ["administrador", "gerente", "supervisor"] as const) expect(nomes(c), c).not.toContain("Movimento dos sócios");
     expect(nomes("supervisor")).toEqual([
       "Hoje",
       "Autorizações",
@@ -164,6 +169,7 @@ describe("menu agrupado (decisão 0042)", () => {
       ["/financeiro", "Contas", "grafico", ""],
       ["/financeiro/contas-a-pagar", "Contas a pagar", "dinheiro", "A pagar"],
       ["/financeiro/despesas-fixas", "Despesas fixas", "relogio", "Fixas"],
+      ["/financeiro/socios", "Movimento dos sócios", "maleta", "Sócios"],
       ["/financeiro/faturas", "Faturas das empresas", "calendario", "Faturas"],
       ["/financeiro/motoboys", "A pagar aos motoboys", "moto", "Motoboys"],
       ["/financeiro/faturamento", "Faturamento", "recibo", ""],
@@ -251,6 +257,7 @@ describe("menu agrupado (decisão 0042)", () => {
         ["/financeiro", "Contas", "moeda", ""],
         ["/financeiro/contas-a-pagar", "Contas a pagar", "dinheiro", "A pagar"],
         ["/financeiro/despesas-fixas", "Despesas fixas", "relogio", "Fixas"],
+        ["/financeiro/socios", "Movimento dos sócios", "maleta", "Sócios"],
         ["/financeiro/faturas", "Faturas das empresas", "calendario", "Faturas"],
         ["/financeiro/motoboys", "A pagar aos motoboys", "moto", "Motoboys"],
         ["/financeiro/faturamento", "Faturamento", "recibo", ""],

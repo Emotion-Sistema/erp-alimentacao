@@ -111,7 +111,7 @@ const LEITURA: Record<"abertas" | "pagas" | "canceladas", string> = {
 const leituraDaVisao = (v: VisaoDasContasAPagar): keyof typeof LEITURA =>
   v === "pagas" ? "pagas" : v === "canceladas" ? "canceladas" : "abertas";
 
-export function ContasAPagar({ usuarioId }: { usuarioId: number }) {
+export function ContasAPagar({ usuarioId, podeVerSocios = false }: { usuarioId: number; podeVerSocios?: boolean }) {
   const [lidas, setLidas] = useState<
     Partial<Record<keyof typeof LEITURA, Lista>>
   >({});
@@ -509,6 +509,7 @@ export function ContasAPagar({ usuarioId }: { usuarioId: number }) {
           contaId={aberta}
           usuarioId={usuarioId}
           podeGerenciar={podeLancar}
+          podeVerSocios={podeVerSocios}
           aoFechar={() => setAberta(null)}
           aoMudar={recarregar}
         />
