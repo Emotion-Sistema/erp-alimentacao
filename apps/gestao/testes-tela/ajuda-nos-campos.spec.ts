@@ -874,6 +874,51 @@ test.describe("telas do estoque (gerente)", () => {
     await conferirAjuda(page, "/financeiro/socios (estornar)", 1);
     await semEstouroDeLargura(page);
   });
+
+  test("conciliação do extrato (E30 PR 15): a conta, importar, o modelo do CSV, conciliar à mão, desfazer e estornar a importação", async ({ page }) => {
+    // Contas de banco, extratos e pagamentos fictícios (conciliacao-dados.ts).
+    const c = lerDados<{ contas: Record<"A" | "B", { id: number }>; linhas: { L4: number }; importacoes: { B: number } }>("conciliacao-dados.ts");
+    await page.context().clearCookies();
+    await entrar(page, "financeiro");
+    await page.goto(`/financeiro/conciliacao?conta=${c.contas.A.id}`);
+    await expect(page.getByTestId("numero-sem-par")).toBeVisible();
+    await conferirAjuda(page, "/financeiro/conciliacao (a conta)", 1);
+    await semEstouroDeLargura(page);
+    // Importar e o modelo de colunas do CSV.
+    await page.getByRole("button", { name: "Importar extrato" }).filter({ visible: true }).first().click();
+    const importar = page.getByTestId("janela-importar");
+    await expect(importar.getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "/financeiro/conciliacao (importar)", 2);
+    await semEstouroDeLargura(page);
+    await importar.getByTestId("abrir-cadastrar-modelo").click();
+    const modelo = page.getByTestId("janela-modelo");
+    await expect(modelo.getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "/financeiro/conciliacao (modelo do CSV)", 11);
+    await semEstouroDeLargura(page);
+    await modelo.getByRole("button", { name: "Cancelar" }).click();
+    // Conciliar à mão (o depósito do cofre pede a observação) e desfazer.
+    await page.getByTestId(`linha-${c.linhas.L4}`).getByRole("button").click();
+    const linha = page.getByTestId("janela-linha");
+    await linha.getByTestId("escolher-a-mao").click();
+    await linha.getByTestId("campo-tipo-do-par").selectOption("deposito_cofre");
+    await conferirAjuda(page, "/financeiro/conciliacao (conciliar à mão)", 2);
+    await semEstouroDeLargura(page);
+    await linha.getByTestId("campo-observacao").fill("Dinheiro do cofre do teste da ajuda");
+    await linha.getByTestId("conciliar").click();
+    await linha.getByTestId("desfazer").click();
+    await expect(linha.getByTestId("form-desfazer").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "/financeiro/conciliacao (desfazer)", 1);
+    await linha.getByRole("button", { name: "Voltar" }).click();
+    await linha.getByRole("button", { name: "Fechar" }).first().click();
+    // Estornar uma importação (a da conta B, sem linha conciliada).
+    await page.goto(`/financeiro/conciliacao?conta=${c.contas.B.id}&aba=extratos`);
+    await page.getByTestId(`abrir-importacao-${c.importacoes.B}`).click();
+    const imp = page.getByTestId("janela-importacao");
+    await imp.getByTestId("estornar-importacao").click();
+    await expect(imp.getByTestId("form-estornar-importacao").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "/financeiro/conciliacao (estornar a importação)", 1);
+    await semEstouroDeLargura(page);
+  });
 });
 
 test("sem armazenamento no aparelho, a ajuda funciona (só não lembra a escolha)", async ({ page }) => {
